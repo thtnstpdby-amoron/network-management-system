@@ -13,7 +13,7 @@ set -euo pipefail
 # change, even as the app and the real installer evolve.
 # ---------------------------------------------------------------------------
 
-REPO_OWNER="${NMS_REPO_OWNER:-}"
+REPO_OWNER="${NMS_REPO_OWNER:-thtnstpdby-amoron}"
 REPO_NAME="${NMS_REPO_NAME:-network-management-system}"
 
 if [[ $EUID -ne 0 ]]; then
