@@ -14,7 +14,7 @@ set -euo pipefail
 # ---------------------------------------------------------------------------
 
 REPO_OWNER="${NMS_REPO_OWNER:-}"
-REPO_NAME="${NMS_REPO_NAME:-nms}"
+REPO_NAME="${NMS_REPO_NAME:-network-management-system}"
 
 if [[ $EUID -ne 0 ]]; then
     echo "Run this as root (sudo bash, or pipe into sudo bash)." >&2
