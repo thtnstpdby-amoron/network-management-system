@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NMS Setup</title>
+<style>
+    :root {
+        --bg-base: #eef0f3;
+        --bg-card: #ffffff;
+        --border-color: #d7dbe0;
+        --text-primary: #262b33;
+        --text-muted: #64707d;
+        --accent-blue: #0060a1;
+        --status-down: #d9363e;
+        --status-up: #1f9d55;
+        --radius-lg: 16px;
+    }
+    * { box-sizing: border-box; }
+    body {
+        margin: 0;
+        font-family: -apple-system, "Segoe UI", Inter, sans-serif;
+        background: var(--bg-base);
+        color: var(--text-primary);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 100vh;
+        padding: 24px;
+    }
+    .card {
+        background: var(--bg-card);
+        border-radius: var(--radius-lg);
+        padding: 32px;
+        max-width: 440px;
+        width: 100%;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    p.sub { color: var(--text-muted); font-size: 13px; margin: 0 0 24px; }
+    .steps { display: flex; gap: 6px; margin-bottom: 24px; }
+    .step-dot { flex: 1; height: 4px; border-radius: 2px; background: var(--border-color); }
+    .step-dot.active { background: var(--accent-blue); }
+    .step-dot.done { background: var(--status-up); }
+    label { display: block; font-size: 13px; margin-bottom: 6px; margin-top: 14px; }
+    input {
+        width: 100%;
+        padding: 10px 12px;
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        font-size: 14px;
+        background: var(--bg-base);
+        color: var(--text-primary);
+    }
+    input:focus { outline: 2px solid var(--accent-blue); outline-offset: -1px; }
+    button {
+        width: 100%;
+        padding: 12px;
+        border: none;
+        border-radius: 10px;
+        background: var(--accent-blue);
+        color: #fff;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        margin-top: 20px;
+    }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .error { color: var(--status-down); font-size: 13px; margin-top: 10px; min-height: 16px; }
+    .status-line { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 10px 0; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border-color); }
+    .dot.ok { background: var(--status-up); }
+    .dot.fail { background: var(--status-down); }
+    .hint { font-size: 12px; color: var(--text-muted); margin-top: 6px; }
+    .done-screen { text-align: center; }
+    .done-icon { font-size: 40px; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<div class="card" id="app">
+    <div class="steps">
+        <div class="step-dot active" data-step="1"></div>
+        <div class="step-dot" data-step="2"></div>
+    </div>
+
+    <div id="step-1">
+        <h1>Checking your install</h1>
+        <p class="sub">Making sure the database is reachable before we continue.</p>
+        <div class="status-line"><div class="dot" id="dot-db"></div><span>Database connection</span></div>
+        <div class="error" id="step1-error"></div>
+    </div>
+
+    <div id="step-2" style="display:none;">
+        <h1>Create your admin account</h1>
+        <p class="sub">This is the only account with full access across every area. There can only be one -- add other admins and technicians after you're in.</p>
+
+        <label for="username">Username</label>
+        <input id="username" type="text" autocomplete="username" placeholder="e.g. admin">
+
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="new-password" placeholder="At least 8 characters">
+
+        <label for="password-confirm">Confirm password</label>
+        <input id="password-confirm" type="password" autocomplete="new-password">
+
+        <div class="error" id="step2-error"></div>
+        <button id="btn-create">Create account &amp; finish setup</button>
+    </div>
+
+    <div id="step-done" class="done-screen" style="display:none;">
+        <div class="done-icon">&#10003;</div>
+        <h1>You're all set</h1>
+        <p class="sub">Setup is complete. Log in with the account you just created.</p>
+        <button onclick="window.location.href='/'">Go to login</button>
+    </div>
+</div>
+
+<script>
+async function api(path, options) {
+    const res = await fetch('/setup/api' + path, {
+        headers: { 'Content-Type': 'application/json' },
+        ...options
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 410) {
+        window.location.href = '/';
+        throw new Error('Setup already complete');
+    }
+    if (!res.ok) throw new Error(body.error || 'Request failed.');
+    return body;
+}
+
+function showStep(n) {
+    document.getElementById('step-1').style.display = n === 1 ? 'block' : 'none';
+    document.getElementById('step-2').style.display = n === 2 ? 'block' : 'none';
+    document.getElementById('step-done').style.display = n === 'done' ? 'block' : 'none';
+    document.querySelectorAll('.step-dot').forEach(dot => {
+        const step = Number(dot.dataset.step);
+        dot.classList.toggle('active', step === n);
+        dot.classList.toggle('done', step < n);
+    });
+}
+
+async function runDbCheck() {
+    const dot = document.getElementById('dot-db');
+    try {
+        await api('/db-check');
+        dot.classList.add('ok');
+        setTimeout(() => showStep(2), 400);
+    } catch (err) {
+        dot.classList.add('fail');
+        document.getElementById('step1-error').textContent =
+            'Could not reach the database. Check DB_HOST/DB_PORT/DB_NAME in .env.production, then reload this page.';
+    }
+}
+
+document.getElementById('btn-create').addEventListener('click', async () => {
+    const username = document.getElementById('username').value.trim();
+    const password = document.getElementById('password').value;
+    const confirm = document.getElementById('password-confirm').value;
+    const errorEl = document.getElementById('step2-error');
+    errorEl.textContent = '';
+
+    if (password !== confirm) {
+        errorEl.textContent = 'Passwords do not match.';
+        return;
+    }
+
+    const btn = document.getElementById('btn-create');
+    btn.disabled = true;
+    btn.textContent = 'Creating...';
+
+    try {
+        await api('/create-admin', { method: 'POST', body: JSON.stringify({ username, password }) });
+        showStep('done');
+    } catch (err) {
+        errorEl.textContent = err.message;
+        btn.disabled = false;
+        btn.textContent = 'Create account & finish setup';
+    }
+});
+
+runDbCheck();
+</script>
+</body>
+</html>

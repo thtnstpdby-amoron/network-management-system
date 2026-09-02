@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign in - Network Management System</title>
+
+    <script>
+        (function () {
+            var saved = localStorage.getItem('nms-theme');
+            var theme = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+            document.documentElement.setAttribute('data-theme', theme);
+        })();
+    </script>
+
+    <link rel="stylesheet" href="./css/tokens.css">
+    <link rel="stylesheet" href="./css/base.css">
+    <link rel="stylesheet" href="./css/components/forms.css">
+    <link rel="stylesheet" href="./css/components/auth.css">
+    <link rel="stylesheet" href="./css/responsive/desktop.css">
+    <link rel="stylesheet" href="./css/responsive/mobile.css">
+</head>
+<body>
+    <div id="app-view"></div>
+    <script type="module" src="./js/pages/login.js"></script>
+</body>
+</html>

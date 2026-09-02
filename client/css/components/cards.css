@@ -1,0 +1,38 @@
+.card-box {
+    background-color: var(--bg-card);
+    border: 2px solid transparent;
+    border-radius: var(--radius-xl);
+    box-shadow: 0 4px 10px 0 rgba(0, 0, 0, 0.09);
+    gap: var(--space-xs);
+    padding: var(--space-sm);
+    transition: border-color 0.2s ease;
+}
+.card-hover { cursor: pointer; }
+.card-hover:hover {
+    border-color: var(--jdng-blue);
+}
+.status-pill {
+    border-radius: var(--radius-lg);
+    width: 18px;
+    flex: 0 0 18px;
+}
+.metrics-container {
+    border: 2px solid color-mix(in srgb, var(--jdng-blue) 30%, transparent);
+    border-radius: var(--radius-lg);
+}
+
+.identity-wrapper {
+    background-color: color-mix(in srgb, var(--jdng-blue) 10%, transparent);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 2px 5px 0 rgba(0, 0, 0, 0.06);
+    padding: 8px 18px 8px 12px;
+    min-width: 170px;
+    overflow: hidden;
+}
+
+.error-view {
+    padding: 64px 32px;
+    justify-content: center;
+    align-items: center;
+    gap: var(--space-sm);
+}

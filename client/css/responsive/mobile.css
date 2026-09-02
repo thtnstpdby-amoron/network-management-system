@@ -1,0 +1,194 @@
+@media (max-width: 767px) {
+    #app-view {
+        padding: var(--space-md);
+        width: 100%;
+    }
+
+    #router-list {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .desktop-graph { display: none; }
+
+    .graph-wrapper {
+        min-height: 150px;
+    }
+
+    h5 { font-size: 12px; }
+    .text-base { font-size: 0.75rem; }
+    .text-small { font-size: 0.65rem; }
+
+    .flex-resp { flex-direction: column; }
+    .flex-resp-rev { flex-direction: row; }
+
+    .filter-nav {
+        flex-wrap: wrap;
+    }
+
+    .container { gap: var(--space-xs); }
+
+    .metrics-container {
+        border-radius: var(--radius-md);
+        padding: 4px 8px;
+    }
+
+    .head-container {
+        border-radius: var(--radius-lg);
+        padding: 8px 16px;
+    }
+
+    .win.win-mobile-modal {
+        position: fixed !important;
+        top: 50% !important;
+        left: 50% !important;
+        transform: translate(-50%, -50%) !important;
+        width: 90% !important;
+        max-width: 400px;
+        max-height: 80vh !important;
+        border-radius: var(--radius-lg) !important;
+        margin: 0 !important;
+    }
+
+    .win.win-mobile-sheet {
+        position: fixed !important;
+        top: 0 !important;
+        right: 0 !important;
+        left: auto !important;
+        width: 85% !important;
+        height: 100vh !important;
+        border-radius: 16px 0 0 16px !important;
+        border-right: none !important;
+        animation: slideLeft 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .win.win-mobile-modal .win-header,
+    .win.win-mobile-sheet .win-header {
+        cursor: default;
+    }
+
+    @keyframes slideLeft {
+        from { transform: translateX(100%); }
+        to { transform: translateX(0); }
+    }
+
+    .btn {
+        font-size: 12px;
+        padding: 6px 12px;
+    }
+
+    #btn-show-add-desktop { display: none; }
+    #btn-show-add-olt-desktop { display: none; }
+
+    #btn-show-add-mobile {
+        border-radius: 32px;
+        bottom: 24px;
+        box-shadow: 0 8px 24px 0 rgba(0, 102, 204, 0.4);
+        font-size: 32px;
+        padding: 8px 18px;
+        position: fixed;
+        right: 24px;
+        z-index: 1000;
+    }
+
+    #btn-show-add-olt-mobile {
+        border-radius: 32px;
+        bottom: 88px;
+        box-shadow: 0 8px 24px 0 rgba(0, 102, 204, 0.4);
+        font-size: 32px;
+        padding: 8px 18px;
+        position: fixed;
+        right: 24px;
+        z-index: 1000;
+    }
+
+    .input-field {
+        font-size: 16px;
+        padding: 18px;
+        width: 100%;
+    }
+    .identity-wrapper {
+        border-radius: var(--radius-md);
+    }
+
+    .status-pill { max-width: 14px; }
+
+    .card-box {
+        border: 1px solid transparent;
+        border-radius: var(--radius-md);
+        padding: 8px;
+    }
+
+    .btn-desktop-only {
+        display: none !important;
+    }
+    .btn-mobile-menu {
+        display: flex !important;
+    }
+
+    .card-title {
+        white-space: normal !important;
+        word-break: break-word !important;
+        line-height: 1.2;
+    }
+
+    .card-box .wrapper.w-hug {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .notification-dropdown {
+        position: fixed;
+        top: 56px;
+        right: var(--space-md, 12px);
+        left: var(--space-md, 12px);
+        width: auto;
+        max-width: 280px;
+        max-height: 60vh;
+        margin-left: auto;
+    }
+
+    .notif-item {
+        padding: 10px;
+        font-size: 12px;
+    }
+
+    .toast-container {
+        left: var(--space-md, 12px);
+        right: var(--space-md, 12px);
+        bottom: 88px;
+        gap: 8px;
+    }
+
+    .toast {
+        width: 100%;
+        max-width: 100%;
+        box-sizing: border-box;
+        padding: 10px 12px;
+        font-size: 12px;
+        word-break: break-word;
+        overflow-wrap: anywhere;
+    }
+
+    .toast span {
+        flex: 1;
+        min-width: 0;
+        white-space: normal;
+        word-break: break-word;
+        overflow-wrap: anywhere;
+    }
+
+    .interface-controls {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .interface-controls .tabs,
+    .interface-controls .pagination {
+        width: 100%;
+    }
+
+    .interface-controls .pagination {
+        justify-content: center;
+    }
+}

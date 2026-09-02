@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Network Management System</title>
+    <link rel="icon" href="assets/icons/icon-192.png">
+
+    <meta name="theme-color" content="#0060a1">
+    <link rel="touch-icon" href="/assets/icons/icon-192.png">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-title" content="NMS">
+
+    <script>
+        (function () {
+            var saved = localStorage.getItem('nms-theme');
+            var theme = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+            document.documentElement.setAttribute('data-theme', theme);
+        })();
+    </script>
+
+    <link rel="stylesheet" href="./css/tokens.css">
+    <link rel="stylesheet" href="./css/base.css">
+    <link rel="stylesheet" href="./css/components/forms.css">
+    <link rel="stylesheet" href="./css/components/cards.css">
+    <link rel="stylesheet" href="./css/components/table.css">
+    <link rel="stylesheet" href="./css/components/window.css">
+    <link rel="stylesheet" href="./css/components/context-menu.css">
+    <link rel="stylesheet" href="./css/components/theme-toggle.css">
+    <link rel="stylesheet" href="./css/components/account-menu.css">
+    <link rel="stylesheet" href="./css/components/notifications.css">
+    <link rel="stylesheet" href="./css/components/activity-log.css">
+    <link rel="stylesheet" href="./css/components/filter-nav.css">
+    <link rel="stylesheet" href="./css/responsive/desktop.css">
+    <link rel="stylesheet" href="./css/responsive/mobile.css">
+
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
+</head>
+<body>
+
+    <div id="toast-container" class="toast-container"></div>
+
+    <div id="app-view"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script type="module" src="./js/core/router.js"></script>
+
+</body>
+</html>
+

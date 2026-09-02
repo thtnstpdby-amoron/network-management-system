@@ -1,0 +1,10 @@
+[
+  {
+    "name": "router name",
+    "ip": "router IP addr",
+    "port": 1234,
+    "username": "admin",
+    "password": "admin123",
+    "id": "auto generated"
+  }
+]

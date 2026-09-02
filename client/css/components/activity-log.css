@@ -1,0 +1,127 @@
+.activity-status {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 78px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid transparent;
+    text-transform: capitalize;
+}
+
+.activity-status-success {
+    color: var(--status-up);
+    background: color-mix(in srgb, var(--status-up) 14%, transparent);
+    border-color: color-mix(in srgb, var(--status-up) 40%, transparent);
+}
+
+.activity-status-failed {
+    color: var(--status-down);
+    background: color-mix(in srgb, var(--status-down) 14%, transparent);
+    border-color: color-mix(in srgb, var(--status-down) 40%, transparent);
+}
+
+.activity-status-warning {
+    color: var(--status-warn);
+    background: color-mix(in srgb, var(--status-warn) 14%, transparent);
+    border-color: color-mix(in srgb, var(--status-warn) 40%, transparent);
+}
+
+.activity-status-info {
+    color: var(--jdng-blue);
+    background: color-mix(in srgb, var(--jdng-blue) 14%, transparent);
+    border-color: color-mix(in srgb, var(--jdng-blue) 40%, transparent);
+}
+
+.data-table .data-row {
+    cursor: pointer;
+    transition: background-color .15s ease;
+}
+
+.data-table .data-row:hover {
+    background: var(--bg-hover);
+}
+
+.activity-detail-content {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.activity-detail-content .card-box {
+    gap: 18px;
+}
+
+.activity-detail-content .wrapper > div {
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.activity-detail-content .wrapper > div:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+}
+
+.activity-detail-content pre {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.activity-detail-content h4 {
+    margin-bottom: 6px;
+}
+
+#btn-back {
+    margin-bottom: 12px;
+}
+
+.activity-pagination {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-md);
+    width: 100%;
+}
+
+@media (max-width:767px){
+
+    .activity-status{
+        min-width:64px;
+        font-size:11px;
+        padding:4px 8px;
+    }
+
+    .activity-detail-content .card-box{
+        padding:12px;
+    }
+
+    .activity-detail-content pre{
+        font-size:12px;
+    }
+
+    .activity-pagination {
+        flex-direction: row;
+        flex-wrap: nowrap;
+        gap: var(--space-sm);
+    }
+
+    .activity-pagination .btn {
+        flex: 1;
+        min-width: 0;
+        padding-left: 8px;
+        padding-right: 8px;
+    }
+
+    #activity-page-label {
+        flex-shrink: 0;
+        white-space: nowrap;
+    }
+
+}

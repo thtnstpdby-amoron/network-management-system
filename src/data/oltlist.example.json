@@ -1,0 +1,10 @@
+[
+  {
+    "name": "OLT name",
+    "ip": "OLT management IP addr",
+    "port": 161,
+    "snmpVersion": "2c",
+    "community": "public",
+    "id": "auto generated"
+  }
+]

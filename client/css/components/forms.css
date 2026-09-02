@@ -1,0 +1,65 @@
+.btn {
+    align-items: center;
+    border: 2px solid transparent;
+    border-radius: var(--radius-lg);
+    box-shadow: 0 2px 3px 0 rgba(0, 0, 0, 0.09);
+    cursor: pointer;
+    display: inline-flex;
+    gap: 6px;
+    transition: border-color 0.2s ease, opacity 0.2s ease, background-color 0.2s ease;
+}
+.btn-primary {
+    background-color: var(--jdng-blue);
+    color: var(--text-white);
+    text-shadow: 1px 1px 5px rgba(0, 0, 0, 0.2);
+}
+.btn-muted {
+    background-color: var(--bg-surface);
+    color: var(--text-muted);
+}
+.btn-muted:hover {
+    border-color: var(--jdng-blue);
+    color: var(--text-primary);
+}
+.btn-primary:hover { opacity: 0.85; }
+.btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+.input-group { display: flex; flex-direction: column; }
+.input-field {
+    background-color: var(--bg-base);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-xl);
+    box-shadow: 0 4px 20px 0 rgba(0, 0, 0, 0.06);
+    color: var(--text-primary);
+    height: 24px;
+    padding: 12px 24px;
+}
+.input-field:focus {
+    border-color: var(--jdng-blue);
+    outline: none;
+}
+
+select.input-field {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="%23888888" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>');
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    background-size: 16px;
+    box-sizing: border-box !important;
+    height: auto !important;
+    min-height: 36px;
+    line-height: 1.4 !important;
+    padding-top: 8px !important;
+    padding-bottom: 8px !important;
+    padding-left: 12px !important;
+    padding-right: 36px !important;
+    font-size: 14px !important;
+}
+select.input-field:focus {
+    background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="%23cccccc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>');
+}

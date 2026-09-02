@@ -1,0 +1,125 @@
+
+import { renderDashboardPage } from '../pages/dashboard.js';
+import { renderRouterDetailsPage } from '../pages/router-details.js';
+import { renderOltDetailsPage } from '../pages/olt-details.js';
+import { renderOnuDetailsPage } from '../pages/onu-details.js';
+import { renderOnuPppoePage } from '../pages/onu-pppoe.js';
+import { renderOltTopologyPage } from '../pages/olt-topology.js';
+import { renderPppoePage } from '../pages/pppoe.js';
+import { renderIpAddressesPage } from '../pages/ip-addresses.js';
+import { renderUsersPage } from '../pages/users.js';
+import { renderAreasPage } from '../pages/areas.js';
+import { renderMyAccountPage } from '../pages/my-account.js';
+import { initializePushNotifications } from './push.js';
+import { renderActivityLogPage } from '../pages/activity-log.js';
+import { store } from './store.js';
+
+const routes = {
+    '#/router-details': renderRouterDetailsPage,
+    '#/olt-details': renderOltDetailsPage,
+    '#/pppoe': renderPppoePage,
+    '#/ip-addresses': renderIpAddressesPage,
+    '#/users': renderUsersPage,
+    '#/areas': renderAreasPage,
+    '#/my-account': renderMyAccountPage,
+    '#/activity-log': renderActivityLogPage,
+};
+
+const appView = document.getElementById('app-view');
+let currentViewCleanup = null;
+
+function handleRouting() {
+    if (typeof currentViewCleanup === 'function') {
+        currentViewCleanup();
+    }
+    appView.innerHTML = '';
+
+    const hash = window.location.hash || '#/';
+    const [path, queryString] = hash.split('?');
+
+    const urlParams = new URLSearchParams(queryString);
+    const routerId = urlParams.get('id');
+
+    const onuPppoeMatch = path.match(/^#\/olt\/([^/]+)\/onu\/([^/]+)\/pppoe$/);
+
+    if (onuPppoeMatch) {
+        currentViewCleanup = renderOnuPppoePage({
+            appView,
+            routerId: decodeURIComponent(onuPppoeMatch[1]),
+            onuIndex: decodeURIComponent(onuPppoeMatch[2])
+        });
+        return;
+    }
+
+    const onuMatch = path.match(/^#\/olt\/([^/]+)\/onu\/([^/]+)$/);
+
+    if (onuMatch) {
+        currentViewCleanup = renderOnuDetailsPage({
+            appView,
+            routerId: decodeURIComponent(onuMatch[1]),
+            onuIndex: decodeURIComponent(onuMatch[2])
+        });
+        return;
+    }
+
+    const topologyMatch = path.match(/^#\/olt\/([^/]+)\/topology$/);
+
+    if (topologyMatch) {
+        currentViewCleanup = renderOltTopologyPage({
+            appView,
+            routerId: decodeURIComponent(topologyMatch[1])
+        });
+        return;
+    }
+
+    if (path === '#/olt-details') {
+        currentViewCleanup = renderOltDetailsPage({
+            appView,
+            routerId
+        });
+        return;
+    }
+
+    const renderPage = routes[path] || renderDashboardPage;
+    currentViewCleanup = renderPage({
+        appView,
+        routerId
+    });
+}
+async function syncCurrentUser() {
+    try {
+        const res = await fetch('/api/session', { credentials: 'same-origin' });
+        const body = await res.json();
+
+        if (!res.ok || !body.authenticated) {
+            sessionStorage.removeItem('currentUser');
+            window.location.href = './login.html';
+            return false;
+        }
+
+        const user = {
+            id: body.id,
+            username: body.username,
+            role: body.role,
+            areas: body.areas,
+        };
+        store.currentUser = user;
+        sessionStorage.setItem('currentUser', JSON.stringify(user));
+        return true;
+    } catch (err) {
+        console.error('Failed to verify session:', err);
+        return true;
+    }
+}
+
+window.addEventListener('DOMContentLoaded', async () => {
+    const ok = await syncCurrentUser();
+    if (!ok) return;
+
+    handleRouting();
+
+    initializePushNotifications().catch(err => {
+        console.error('Push initialization failed:', err);
+    });
+});
+window.addEventListener('hashchange', handleRouting);
