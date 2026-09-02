@@ -94,7 +94,7 @@ sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname='${DB_USER}'" | 
 sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'" | grep -q 1 || \
     sudo -u postgres psql -c "CREATE DATABASE ${DB_NAME} OWNER ${DB_USER};"
 
-sudo -u postgres psql -d "$DB_NAME" -f "$INSTALL_DIR/src/db/schema.sql"
+sudo -u nms psql -d "$DB_NAME" -f "$INSTALL_DIR/src/db/schema.sql"
 
 echo
 echo "-- Generating secrets and .env.production --"
