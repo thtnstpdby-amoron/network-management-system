@@ -36,7 +36,7 @@ RELEASE_JSON=$(curl -fsSL \
     -H "Accept: application/vnd.github+json" \
     "https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest")
 
-DOWNLOAD_URL=$(echo "$RELEASE_JSON" | grep -o '"browser_download_url": *"[^"]*\.tar\.gz"' | head -1 | sed 's/.*"\(https[^"]*\)"/\1/')
+DOWNLOAD_URL=$(echo "$RELEASE_JSON" | grep -o '"url": *"[^"]*releases/assets/[0-9]*"' | head -1 | sed 's/.*"\(https[^"]*\)"/\1/')
 RELEASE_TAG=$(echo "$RELEASE_JSON" | grep -o '"tag_name": *"[^"]*"' | head -1 | sed 's/.*"tag_name": *"\([^"]*\)"/\1/')
 
 if [[ -z "$DOWNLOAD_URL" ]]; then
@@ -45,9 +45,10 @@ if [[ -z "$DOWNLOAD_URL" ]]; then
 fi
 
 echo "Downloading ${RELEASE_TAG}..."
-curl -fsSL -H "Authorization: token ${GITHUB_TOKEN}" -o "$WORK_DIR/release.tar.gz" "$DOWNLOAD_URL"
-tar -xzf "$WORK_DIR/release.tar.gz" -C "$WORK_DIR" --strip-components=1
-echo "$RELEASE_TAG" > "$WORK_DIR/VERSION"
+curl -fsSL \
+    -H "Authorization: token ${GITHUB_TOKEN}" \
+    -H "Accept: application/octet-stream" \
+    -o "$WORK_DIR/release.tar.gz" "$DOWNLOAD_URL"
 
 echo "Handing off to the installer..."
 export NMS_REPO_OWNER="$REPO_OWNER"
