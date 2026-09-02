@@ -50,6 +50,9 @@ curl -fsSL \
     -H "Accept: application/octet-stream" \
     -o "$WORK_DIR/release.tar.gz" "$DOWNLOAD_URL"
 
+echo "Extracting release..."
+tar -xzf "$WORK_DIR/release.tar.gz" -C "$WORK_DIR"
+
 echo "Handing off to the installer..."
 export NMS_REPO_OWNER="$REPO_OWNER"
 export NMS_REPO_NAME="$REPO_NAME"
@@ -57,4 +60,4 @@ export NMS_GITHUB_TOKEN="$GITHUB_TOKEN"
 export NMS_RELEASE_TAG="$RELEASE_TAG"
 export NMS_SOURCE_DIR="$WORK_DIR"
 
-bash "$WORK_DIR/installer/install.sh"
+bash "$WORK_DIR/nms/installer/install.sh"
