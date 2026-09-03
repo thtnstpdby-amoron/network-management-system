@@ -23,7 +23,7 @@ async function getRecentNotifications(session, limit = BELL_HISTORY_LIMIT) {
 
     const result = await pool.query(
         `
-        SELECT id, router_id, device_type, device_id, device_name, category, message, created_at, read, area, resolved_at, downtime_ms
+        SELECT id, router_id, device_type, device_id, device_name, category, message, created_at, occurred_at, read, area, resolved_at, downtime_ms
         FROM system_alerts
         WHERE
             $1::boolean
@@ -69,7 +69,7 @@ async function getUnreadActiveCount(session) {
 async function getNotificationsForDevice(deviceType, deviceId, limit = DEVICE_HISTORY_LIMIT) {
     const result = await pool.query(
         `
-        SELECT id, router_id, device_type, device_id, device_name, category, message, created_at, read
+        SELECT id, router_id, device_type, device_id, device_name, category, message, created_at, occurred_at, read, resolved_at, downtime_ms
         FROM system_alerts
         WHERE device_type = $1 AND device_id = $2
         ORDER BY created_at DESC
@@ -120,13 +120,13 @@ async function markAllNotificationsRead(session) {
     );
 }
 
-async function createNotification({ deviceType, deviceId, deviceName, category, message, pushTag, area }) {
+async function createNotification({ deviceType, deviceId, deviceName, category, message, pushTag, area, occurredAt }) {
     const result = await pool.query(
         `
         INSERT INTO system_alerts (
-            router_id, device_type, device_id, device_name, category, message, area
+            router_id, device_type, device_id, device_name, category, message, area, occurred_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, now()))
         RETURNING *
         `,
         [
@@ -137,6 +137,7 @@ async function createNotification({ deviceType, deviceId, deviceName, category, 
             category,
             message,
             area ?? null,
+            occurredAt ? new Date(occurredAt) : null,
         ]
     );
 

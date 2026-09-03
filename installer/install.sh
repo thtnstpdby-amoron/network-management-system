@@ -55,10 +55,13 @@ echo
 echo "-- Installing Caddy (automatic HTTPS) --"
 if ! command -v caddy >/dev/null 2>&1; then
     apt-get install -y debian-keyring debian-archive-keyring apt-transport-https
+
     curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' \
         | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+
     curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' \
         | tee /etc/apt/sources.list.d/caddy-stable.list
+
     apt-get update -y
     apt-get install -y caddy
 else
@@ -88,20 +91,32 @@ DB_NAME="nms"
 DB_USER="nms"
 DB_PASSWORD=$(openssl rand -hex 24)
 
-sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname='${DB_USER}'" | grep -q 1 || \
-    sudo -u postgres psql -c "CREATE ROLE ${DB_USER} WITH LOGIN PASSWORD '${DB_PASSWORD}';"
+sudo -u postgres psql -tc \
+    "SELECT 1 FROM pg_roles WHERE rolname='${DB_USER}'" |
+    grep -q 1 ||
+    sudo -u postgres psql \
+        -c "CREATE ROLE ${DB_USER} WITH LOGIN PASSWORD '${DB_PASSWORD}';"
 
-sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'" | grep -q 1 || \
-    sudo -u postgres psql -c "CREATE DATABASE ${DB_NAME} OWNER ${DB_USER};"
+sudo -u postgres psql -tc \
+    "SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'" |
+    grep -q 1 ||
+    sudo -u postgres psql \
+        -c "CREATE DATABASE ${DB_NAME} OWNER ${DB_USER};"
 
-sudo -u nms psql -d "$DB_NAME" -f "$INSTALL_DIR/src/db/schema.sql"
+sudo -u nms psql -d "$DB_NAME" \
+    -f "$INSTALL_DIR/src/db/schema.sql"
 
 echo
 echo "-- Generating secrets and .env.production --"
 CREDENTIAL_ENCRYPTION_KEY=$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
+
 VAPID_KEYS=$(npx --yes web-push generate-vapid-keys --json)
-VAPID_PUBLIC_KEY=$(echo "$VAPID_KEYS" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>console.log(JSON.parse(d).publicKey))")
-VAPID_PRIVATE_KEY=$(echo "$VAPID_KEYS" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>console.log(JSON.parse(d).privateKey))")
+
+VAPID_PUBLIC_KEY=$(echo "$VAPID_KEYS" |
+    node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>console.log(JSON.parse(d).publicKey))")
+
+VAPID_PRIVATE_KEY=$(echo "$VAPID_KEYS" |
+    node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>console.log(JSON.parse(d).privateKey))")
 
 cat > "$INSTALL_DIR/.env.production" <<EOF
 NODE_ENV=production
@@ -123,7 +138,6 @@ FCM_SERVICE_ACCOUNT_JSON=
 NMS_DOMAIN=${DOMAIN}
 NMS_REPO_OWNER=${NMS_REPO_OWNER:-}
 NMS_REPO_NAME=${NMS_REPO_NAME:-nms}
-NMS_GITHUB_TOKEN=${NMS_GITHUB_TOKEN:-}
 EOF
 
 chown -R "$SERVICE_USER":"$SERVICE_USER" "$INSTALL_DIR"
@@ -132,7 +146,9 @@ chmod 600 "$INSTALL_DIR/.env.production"
 echo
 echo "-- Setting up systemd service --"
 sed "s|__INSTALL_DIR__|${INSTALL_DIR}|g; s|__SERVICE_USER__|${SERVICE_USER}|g" \
-    "$INSTALL_DIR/installer/systemd/nms.service" > /etc/systemd/system/nms.service
+    "$INSTALL_DIR/installer/systemd/nms.service" \
+    > /etc/systemd/system/nms.service
+
 systemctl daemon-reload
 systemctl enable nms
 systemctl restart nms
@@ -140,7 +156,9 @@ systemctl restart nms
 echo
 echo "-- Setting up Caddy reverse proxy --"
 sed "s|__DOMAIN__|${DOMAIN}|g; s|__APP_PORT__|${APP_PORT}|g" \
-    "$INSTALL_DIR/installer/proxy/Caddyfile.template" > /etc/caddy/Caddyfile
+    "$INSTALL_DIR/installer/proxy/Caddyfile.template" \
+    > /etc/caddy/Caddyfile
+
 systemctl restart caddy
 
 echo

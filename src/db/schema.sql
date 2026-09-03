@@ -207,6 +207,18 @@ CREATE INDEX IF NOT EXISTS idx_system_alerts_area
 ALTER TABLE system_alerts ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ;
 ALTER TABLE system_alerts ADD COLUMN IF NOT EXISTS downtime_ms BIGINT;
 
+-- created_at is (correctly) "when this row was inserted" -- that's the
+-- debounce CONFIRMATION moment, up to DISCONNECT_GRACE_MS after the outage
+-- actually started, not when it started. occurred_at is the real start
+-- time (the debouncer's missingSince, first poll that noticed it gone),
+-- used for display ("went offline at") and any future duration math. The
+-- two are kept as separate columns rather than backdating created_at
+-- itself, since created_at is also what recency sorting/pruning relies on
+-- elsewhere and shouldn't be given a second meaning. NULL means either a
+-- legacy row from before this column existed, or an alert category with
+-- no real "started at" concept -- falls back to created_at for display.
+ALTER TABLE system_alerts ADD COLUMN IF NOT EXISTS occurred_at TIMESTAMPTZ;
+
 CREATE INDEX IF NOT EXISTS idx_system_alerts_unresolved
     ON system_alerts (device_type, device_id, category) WHERE resolved_at IS NULL;
 

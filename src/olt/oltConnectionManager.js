@@ -41,7 +41,7 @@ function formatDuration(ms) {
     return `${minutes}m ${seconds}s`;
 }
 
-async function confirmOnuOffline(olt, onu, reason) {
+async function confirmOnuOffline(olt, onu, reason, missingSince) {
     const label = onu.name || onu.displaySerial || onu.serial || `ONU ${onu.index}`;
     const message = `ONU '${label}' on OLT '${olt.name}' went offline (${reason}).`;
 
@@ -54,6 +54,7 @@ async function confirmOnuOffline(olt, onu, reason) {
             message,
             pushTag: `onu-offline-${olt.id}-${onu.index}`,
             area: olt.area ?? null,
+            occurredAt: missingSince,
         });
 
         await logActivity({
@@ -120,7 +121,7 @@ async function trackOnuStatus(olt, previousOnus, currentOnus) {
 
             const reason = now ? now.status : 'removed';
             const key = onuKey(olt.id, prev.index);
-            onuDebouncer.markMissing(key, () => confirmOnuOffline(olt, prev, reason));
+            onuDebouncer.markMissing(key, (missingSince) => confirmOnuOffline(olt, prev, reason, missingSince));
         }
     }
 

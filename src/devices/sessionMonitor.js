@@ -13,7 +13,7 @@ function formatDuration(ms) {
     return `${minutes}m ${seconds}s`;
 }
 
-async function confirmDisconnect(router, session) {
+async function confirmDisconnect(router, session, missingSince) {
     const message = `PPPoE user '${session.name}' disconnected.`;
 
     try {
@@ -25,6 +25,7 @@ async function confirmDisconnect(router, session) {
             message,
             pushTag: `pppoe-${router.id}-${session.name}`,
             area: router.area ?? null,
+            occurredAt: missingSince,
         });
 
         await logActivity({
@@ -99,7 +100,7 @@ async function check(router, currentActiveList) {
 
     for (const session of missing) {
         const key = `${routerId}:${session.name}`;
-        debouncer.markMissing(key, () => confirmDisconnect(router, session));
+        debouncer.markMissing(key, (missingSince) => confirmDisconnect(router, session, missingSince));
     }
 
     for (const session of currentActiveList) {

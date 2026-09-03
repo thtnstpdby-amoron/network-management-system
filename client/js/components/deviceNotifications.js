@@ -42,7 +42,7 @@ export function openDeviceNotificationsWindow(deviceType, deviceId, deviceName) 
         `,
 
         updateRow: (tr, n) => {
-            tr.querySelector('.td-time').textContent = new Date(n.created_at).toLocaleString();
+            tr.querySelector('.td-time').textContent = new Date(n.occurred_at || n.created_at).toLocaleString();
 
             const meta = notificationCategoryMeta(n.category);
             const categoryCell = tr.querySelector('.td-category');

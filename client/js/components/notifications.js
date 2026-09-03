@@ -48,7 +48,7 @@ export function createNotificationBell() {
                             : ''
                         }
                         <div class="text-small text-muted">
-                            ${new Date(n.created_at).toLocaleTimeString()}
+                            ${new Date(n.occurred_at || n.created_at).toLocaleTimeString()}
                         </div>
                     </div>
                 </div>

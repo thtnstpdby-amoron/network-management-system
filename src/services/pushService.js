@@ -53,6 +53,7 @@ async function removeSubscription(endpoint) {
 
 async function sendNotification(payload, { deviceType = null, area = null } = {}) {
     if (!publicKey || !privateKey) {
+        logger.warn('PUSH', 'Skipped sending push -- VAPID keys are not configured.');
         return;
     }
 
@@ -86,6 +87,11 @@ async function sendNotification(payload, { deviceType = null, area = null } = {}
     );
 
     const message = JSON.stringify(payload);
+
+    if (rows.length === 0) {
+        logger.info('PUSH', `No eligible push subscriptions for deviceType=${deviceType ?? 'any'} area=${area ?? 'none'} -- nothing sent.`);
+        return;
+    }
 
     await Promise.all(
         rows.map(async (row) => {
