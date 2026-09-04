@@ -39,7 +39,15 @@ export default defineConfig({
 
       injectManifest: {
         rollupFormat: 'iife',
-        globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
+
+        // Do not precache HTML pages.
+        // index.html and login.html are authentication-sensitive
+        // entry points and must always come from the server.
+        globPatterns: ['**/*.{js,css,ico,png,svg}'],
+
+        // These icons are already declared in the PWA manifest.
+        // Exclude them from the glob to prevent duplicate
+        // precache entries.
         globIgnores: [
           '**/assets/icons/icon-192.png',
           '**/assets/icons/icon-512.png',
