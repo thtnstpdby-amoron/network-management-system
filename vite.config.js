@@ -11,9 +11,9 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'client/index.html'),
-        login: resolve(__dirname, 'client/login.html')
-      }
-    }
+        login: resolve(__dirname, 'client/login.html'),
+      },
+    },
   },
 
   server: {
@@ -25,8 +25,8 @@ export default defineConfig({
       '/ws': {
         target: 'ws://localhost:8081',
         ws: true,
-      }
-    }
+      },
+    },
   },
 
   plugins: [
@@ -40,6 +40,10 @@ export default defineConfig({
       injectManifest: {
         rollupFormat: 'iife',
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
+        globIgnores: [
+          '**/assets/icons/icon-192.png',
+          '**/assets/icons/icon-512.png',
+        ],
       },
 
       manifest: {
@@ -57,16 +61,16 @@ export default defineConfig({
             src: 'assets/icons/icon-192.png',
             sizes: '192x192',
             type: 'image/png',
-            purpose: 'any maskable'
+            purpose: 'any maskable',
           },
           {
             src: 'assets/icons/icon-512.png',
             sizes: '512x512',
             type: 'image/png',
-            purpose: 'any maskable'
-          }
-        ]
-      }
-    })
-  ]
+            purpose: 'any maskable',
+          },
+        ],
+      },
+    }),
+  ],
 });
