@@ -27,15 +27,22 @@ async function confirmDisconnect(router, session, missingSince) {
             area: router.area ?? null,
             occurredAt: missingSince,
         });
+    } catch (err) {
+        console.error(
+            'Failed to create PPPoE disconnection notification:',
+            err
+        );
+    }
+}
 
+async function logDisconnect(router, session) {
+    try {
         await logActivity({
             category: 'PPPOE',
             action: 'PPPOE_DISCONNECT',
             status: 'WARNING',
-
             targetType: 'pppoe_session',
             targetId: session.name,
-
             detail: {
                 routerId: router.id,
                 username: session.name,
@@ -45,7 +52,7 @@ async function confirmDisconnect(router, session, missingSince) {
         });
     } catch (err) {
         console.error(
-            'Failed to process PPPoE disconnection alert:',
+            'Failed to log PPPoE disconnection:',
             err
         );
     }
@@ -66,10 +73,8 @@ async function logReconnect(router, session, missingSince) {
             category: 'PPPOE',
             action: 'PPPOE_RECONNECT',
             status: 'INFO',
-
             targetType: 'pppoe_session',
             targetId: session.name,
-
             detail: {
                 routerId: router.id,
                 username: session.name,
@@ -94,18 +99,41 @@ async function check(router, currentActiveList) {
     }
 
     const previousList = activeSessionsCache[routerId];
-    const currentByName = new Map(currentActiveList.map(s => [s.name, s]));
+    const currentByName = new Map(
+        currentActiveList.map(s => [s.name, s])
+    );
 
-    const missing = previousList.filter(previous => !currentByName.has(previous.name));
+    const missing = previousList.filter(
+        previous => !currentByName.has(previous.name)
+    );
 
     for (const session of missing) {
         const key = `${routerId}:${session.name}`;
-        debouncer.markMissing(key, (missingSince) => confirmDisconnect(router, session, missingSince));
+
+
+        await logDisconnect(router, session);
+
+        debouncer.markMissing(
+            key,
+            (missingSince) => confirmDisconnect(
+                router,
+                session,
+                missingSince
+            )
+        );
     }
 
     for (const session of currentActiveList) {
         const key = `${routerId}:${session.name}`;
-        debouncer.markPresent(key, (missingSince) => logReconnect(router, session, missingSince));
+
+        debouncer.markPresent(
+            key,
+            (missingSince) => logReconnect(
+                router,
+                session,
+                missingSince
+            )
+        );
     }
 
     activeSessionsCache[routerId] = currentActiveList;

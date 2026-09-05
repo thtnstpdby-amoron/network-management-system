@@ -1,9 +1,3 @@
-// Some ONU vendors (seen so far on HSGQ and HSairpo models) report the
-// MAC address as one bare 12-hex-digit run with no separators. Every
-// place that displays a MAC should look the same regardless of which
-// vendor it came from, so this normalizes to the usual AA:BB:CC:DD:EE:FF
-// form. Anything that isn't a clean 12-hex-digit value (already
-// colon/dash-separated, or just not a MAC) is returned unchanged.
 export function formatMac(mac) {
     if (!mac) return mac;
     const hex = String(mac).replace(/[^0-9a-fA-F]/g, '');
@@ -22,6 +16,7 @@ export function formatBytes(bits) {
         val /= k;
         i++;
     }
+
     return parseFloat(val.toFixed(2)) + ' ' + sizes[i];
 }
 
@@ -81,19 +76,14 @@ export function getStatusColor(status) {
 const NOTIFICATION_CATEGORY_LABEL = {
     PPPOE_DISCONNECT: 'PPPoE Disconnect',
     ONU_OFFLINE: 'ONU Offline',
+    ROUTER_DISCONNECT: 'Router Disconnected',
+    OLT_DISCONNECT: 'OLT Disconnected',
 };
 
 export function labelNotificationCategory(category) {
     return NOTIFICATION_CATEGORY_LABEL[category] ?? category ?? 'Notification';
 }
 
-// PPPoE and ONU disconnects look identical if left as plain text, but they
-// mean different things operationally: PPPoE dropping while the ONU stays
-// online usually points at the customer's router/credentials/session --
-// something you can troubleshoot remotely. ONU going offline points at the
-// physical fiber path -- usually a truck roll. Different icon + severity
-// color makes that distinction scannable at a glance instead of requiring
-// someone to read the label text every time.
 const NOTIFICATION_CATEGORY_META = {
     PPPOE_DISCONNECT: {
         color: 'var(--status-warn)',
@@ -103,6 +93,7 @@ const NOTIFICATION_CATEGORY_META = {
             <line x1="2" y1="2" x2="22" y2="22"></line>
         </svg>`,
     },
+
     ONU_OFFLINE: {
         color: 'var(--status-down)',
         icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -111,6 +102,29 @@ const NOTIFICATION_CATEGORY_META = {
             <line x1="12" y1="4" x2="12" y2="9"></line>
             <line x1="17" y1="4" x2="17" y2="9"></line>
             <line x1="2" y1="20" x2="22" y2="20"></line>
+        </svg>`,
+    },
+
+    ROUTER_DISCONNECT: {
+        color: 'var(--status-down)',
+        icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="7" width="18" height="10" rx="2"></rect>
+            <path d="M7 17v3"></path>
+            <path d="M17 17v3"></path>
+            <path d="M8 11h.01"></path>
+            <path d="M12 11h.01"></path>
+            <path d="M16 11h.01"></path>
+        </svg>`,
+    },
+
+    OLT_DISCONNECT: {
+        color: 'var(--status-down)',
+        icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+            <path d="M7 8h10"></path>
+            <path d="M7 12h10"></path>
+            <path d="M7 16h4"></path>
+            <circle cx="17" cy="16" r="1"></circle>
         </svg>`,
     },
 };

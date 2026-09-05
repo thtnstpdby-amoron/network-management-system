@@ -25,12 +25,21 @@ const {
     OLT_POLL_TIMEOUT_MULTIPLIER
 } = require('./oltConstants.js');
 
+const {
+    DEVICE_DISCONNECT_GRACE_MS
+} = require('../config/constants.js');
+
 const vendors = require('./vendors');
 
 const onuDebouncer = createDebouncer();
+const oltDebouncer = createDebouncer(DEVICE_DISCONNECT_GRACE_MS);
 
 function onuKey(oltId, onuIndex) {
     return `${oltId}:${onuIndex}`;
+}
+
+function oltKey(oltId) {
+    return String(oltId);
 }
 
 function formatDuration(ms) {
@@ -56,7 +65,18 @@ async function confirmOnuOffline(olt, onu, reason, missingSince) {
             area: olt.area ?? null,
             occurredAt: missingSince,
         });
+    } catch (err) {
+        logger.error(
+            `OLT: ${olt.name}`,
+            `Failed to create ONU-offline notification for ${label}: ${err.message}`
+        );
+    }
+}
 
+async function logOnuOffline(olt, onu, reason) {
+    const label = onu.name || onu.displaySerial || onu.serial || `ONU ${onu.index}`;
+
+    try {
         await logActivity({
             category: 'ONU',
             action: 'ONU_OFFLINE',
@@ -72,7 +92,10 @@ async function confirmOnuOffline(olt, onu, reason, missingSince) {
             },
         });
     } catch (err) {
-        logger.error(`OLT: ${olt.name}`, `Failed to record ONU-offline notification for ${label}: ${err.message}`);
+        logger.error(
+            `OLT: ${olt.name}`,
+            `Failed to log ONU-offline activity for ${label}: ${err.message}`
+        );
     }
 }
 
@@ -104,7 +127,63 @@ async function logOnuReconnect(olt, onu, missingSince) {
             },
         });
     } catch (err) {
-        logger.error(`OLT: ${olt.name}`, `Failed to log ONU reconnection for ${label}: ${err.message}`);
+        logger.error(
+            `OLT: ${olt.name}`,
+            `Failed to log ONU reconnection for ${label}: ${err.message}`
+        );
+    }
+}
+
+async function confirmOltOffline(olt, missingSince) {
+    const message = `OLT '${olt.name}' disconnected.`;
+
+    try {
+        await notificationService.createNotification({
+            deviceType: 'olt',
+            deviceId: String(olt.id),
+            deviceName: olt.name,
+            category: 'OLT_DISCONNECT',
+            message,
+            pushTag: `olt-disconnect-${olt.id}`,
+            area: olt.area ?? null,
+            occurredAt: missingSince,
+        });
+    } catch (err) {
+        logger.error(
+            `OLT: ${olt.name}`,
+            `Failed to create OLT-disconnect notification: ${err.message}`
+        );
+    }
+}
+
+async function logOltReconnect(olt, missingSince) {
+    const downtimeMs = Date.now() - missingSince;
+
+    try {
+        await notificationService.resolveNotification({
+            deviceType: 'olt',
+            deviceId: String(olt.id),
+            category: 'OLT_DISCONNECT',
+            downtimeMs,
+        });
+
+        await logActivity({
+            category: 'OLT',
+            action: 'RECONNECT_OLT',
+            status: 'INFO',
+            targetType: 'olt',
+            targetId: String(olt.id),
+            detail: {
+                oltName: olt.name,
+                downtimeMs,
+                downtime: formatDuration(downtimeMs),
+            },
+        });
+    } catch (err) {
+        logger.error(
+            `OLT: ${olt.name}`,
+            `Failed to log OLT reconnection: ${err.message}`
+        );
     }
 }
 
@@ -121,14 +200,29 @@ async function trackOnuStatus(olt, previousOnus, currentOnus) {
 
             const reason = now ? now.status : 'removed';
             const key = onuKey(olt.id, prev.index);
-            onuDebouncer.markMissing(key, (missingSince) => confirmOnuOffline(olt, prev, reason, missingSince));
+
+            // Log the outage immediately.
+            await logOnuOffline(olt, prev, reason);
+
+            // Notification is only created after the 90-second grace period.
+            onuDebouncer.markMissing(
+                key,
+                (missingSince) =>
+                    confirmOnuOffline(olt, prev, reason, missingSince)
+            );
         }
     }
 
     for (const onu of currentOnus) {
         if (onu.status !== 'online') continue;
+
         const key = onuKey(olt.id, onu.index);
-        onuDebouncer.markPresent(key, (missingSince) => logOnuReconnect(olt, onu, missingSince));
+
+        onuDebouncer.markPresent(
+            key,
+            (missingSince) =>
+                logOnuReconnect(olt, onu, missingSince)
+        );
     }
 }
 
@@ -177,28 +271,19 @@ module.exports = function (activeOltConnections, broadcastOltState) {
         const scope = `OLT: ${olt.name}`;
 
         const conn = activeOltConnections[olt.id] = {
-
             status: 'connecting',
-
             onus: [],
-
             summary: {
                 totalOnus: 0,
                 onlineOnus: 0,
                 offlineOnus: 0,
                 weakSignalOnus: 0
             },
-
             session: null,
-
             poller: null,
-
             pollInterval: null,
-
             lastSeen: null,
-
             missedPolls: 0,
-
             syncing: false
         };
 
@@ -213,6 +298,7 @@ module.exports = function (activeOltConnections, broadcastOltState) {
             conn.session = session;
 
             await checkAlive(session);
+
         } catch (err) {
 
             logger.error(
@@ -249,18 +335,19 @@ module.exports = function (activeOltConnections, broadcastOltState) {
             'SNMP reachable. Starting poll loop.'
         );
 
+        // A successful connection means an earlier device-level
+        // disconnect is no longer pending/active.
+        oltDebouncer.markPresent(
+            oltKey(olt.id),
+            (missingSince) => logOltReconnect(olt, missingSince)
+        );
+
         await logActivity({
-
             category: 'OLT',
-
             action: 'CONNECT_OLT',
-
             status: 'SUCCESS',
-
             targetType: 'olt',
-
             targetId: String(olt.id),
-
             detail: {
                 oltName: olt.name
             }
@@ -276,18 +363,14 @@ module.exports = function (activeOltConnections, broadcastOltState) {
         await poller.start();
 
         conn.status = 'connected';
-
         conn.lastSeen = Date.now();
 
         broadcastOltState();
 
         conn.pollInterval = setInterval(
-
             () => {
-
                 sync(olt, conn, scope);
             },
-
             OLT_FAST_POLL_INTERVAL_MS
         );
 
@@ -320,25 +403,27 @@ module.exports = function (activeOltConnections, broadcastOltState) {
                     'Too many failed polls in a row. Marking disconnected.'
                 );
 
+                // Log the outage immediately.
                 await logActivity({
-
                     category: 'OLT',
-
                     action: 'DISCONNECT_OLT',
-
                     status: 'WARNING',
-
                     targetType: 'olt',
-
                     targetId: String(olt.id),
-
                     detail: {
-
                         oltName: olt.name,
-
                         reason: 'POLL_TIMEOUT'
                     }
                 });
+
+                // Start the 10-second device confirmation.
+                // Notification is created only if the OLT remains
+                // disconnected for the full grace period.
+                oltDebouncer.markMissing(
+                    oltKey(olt.id),
+                    (missingSince) =>
+                        confirmOltOffline(olt, missingSince)
+                );
 
                 disconnectOlt(olt.id);
 
@@ -369,12 +454,14 @@ module.exports = function (activeOltConnections, broadcastOltState) {
             );
 
             broadcastOltState();
+
         } catch (err) {
 
             logger.warn(
                 scope,
                 `Sync from poller failed: ${err.message}`
             );
+
         } finally {
 
             conn.syncing = false;
@@ -390,19 +477,12 @@ module.exports = function (activeOltConnections, broadcastOltState) {
         }
 
         await logActivity({
-
             category: 'OLT',
-
             action: 'DISCONNECT_OLT',
-
             status: 'INFO',
-
             targetType: 'olt',
-
             targetId: String(id),
-
             detail: {
-
                 reason: 'MANUAL_DISCONNECT'
             }
         });
@@ -423,9 +503,7 @@ module.exports = function (activeOltConnections, broadcastOltState) {
     }
 
     return {
-
         connectToOlt,
-
         disconnectOlt
     };
 };

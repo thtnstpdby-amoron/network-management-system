@@ -2,12 +2,136 @@ const parser = require('../utils/parser.js');
 const { queueRouterMetrics } = require('../services/dbBatchWriter.js');
 const logger = require('../utils/logger.js');
 const { logActivity } = require('../services/activityLogger.js');
+const notificationService = require('../services/notificationService.js');
+const { createDebouncer } = require('../services/disconnectDebouncer.js');
 const { openSocket } = require('./routerosClient.js');
 const { attachSentenceParser } = require('./sentenceStream.js');
 const { processInterfaces } = require('./statsProcessor.js');
 const { broadcastToAll } = require('../server/broadcast.js');
-const { POLL_INTERVAL_MS } = require('../config/constants.js');
+const {
+    POLL_INTERVAL_MS,
+    DEVICE_DISCONNECT_GRACE_MS
+} = require('../config/constants.js');
 const sessionMonitor = require('./sessionMonitor.js');
+
+const routerDisconnectDebouncer =
+    createDebouncer(DEVICE_DISCONNECT_GRACE_MS);
+
+const trackedRouterDisconnects = new Set();
+
+function routerKey(routerId) {
+    return String(routerId);
+}
+
+async function confirmRouterDisconnect(router, missingSince) {
+    const message = `Router '${router.name}' disconnected.`;
+
+    try {
+        await notificationService.createNotification({
+            deviceType: 'router',
+            deviceId: router.id,
+            deviceName: router.name,
+            category: 'ROUTER_DISCONNECT',
+            message,
+            pushTag: `router-disconnect-${router.id}`,
+            area: router.area ?? null,
+            occurredAt: missingSince,
+        });
+    } catch (err) {
+        logger.error(
+            `ROUTER: ${router.name}`,
+            `Failed to create router-disconnect notification: ${err.message}`
+        );
+    }
+}
+
+async function logRouterDisconnect(router, reason, error = null) {
+    try {
+        await logActivity({
+            category: 'ROUTER',
+            action: 'DISCONNECT_ROUTER',
+            status: 'WARNING',
+            targetType: 'ROUTER',
+            targetId: String(router.id),
+            detail: {
+                routerName: router.name,
+                reason,
+                ...(error ? { error } : {})
+            }
+        });
+    } catch (err) {
+        logger.error(
+            `ROUTER: ${router.name}`,
+            `Failed to log router disconnection: ${err.message}`
+        );
+    }
+}
+
+function trackRouterDisconnect(router, reason, error = null) {
+    const key = routerKey(router.id);
+
+    if (trackedRouterDisconnects.has(key)) {
+        return;
+    }
+
+    trackedRouterDisconnects.add(key);
+
+    // Activity log happens immediately.
+    logRouterDisconnect(router, reason, error);
+
+    // Notification happens only after the 10-second grace period.
+    routerDisconnectDebouncer.markMissing(
+        key,
+        (missingSince) =>
+            confirmRouterDisconnect(router, missingSince)
+    );
+}
+
+async function logRouterReconnect(router, missingSince) {
+    const key = routerKey(router.id);
+    trackedRouterDisconnects.delete(key);
+
+    const downtimeMs = Date.now() - missingSince;
+
+    try {
+        await notificationService.resolveNotification({
+            deviceType: 'router',
+            deviceId: router.id,
+            category: 'ROUTER_DISCONNECT',
+            downtimeMs,
+        });
+
+        await logActivity({
+            category: 'ROUTER',
+            action: 'RECONNECT_ROUTER',
+            status: 'INFO',
+            targetType: 'ROUTER',
+            targetId: String(router.id),
+            detail: {
+                routerName: router.name,
+                downtimeMs,
+                downtime: formatDuration(downtimeMs),
+            }
+        });
+    } catch (err) {
+        logger.error(
+            `ROUTER: ${router.name}`,
+            `Failed to log router reconnection: ${err.message}`
+        );
+    }
+}
+
+function formatDuration(ms) {
+    const totalSeconds = Math.max(1, Math.round(ms / 1000));
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+
+    if (minutes === 0) {
+        return `${seconds}s`;
+    }
+
+    return `${minutes}m ${seconds}s`;
+}
 
 module.exports = function(activeConnections, broadcastState, wss) {
 
@@ -15,20 +139,23 @@ module.exports = function(activeConnections, broadcastState, wss) {
         if (activeConnections[router.id]) return;
 
         if (router._decryptionFailed) {
-            logger.error(`ROUTER: ${router.name}`, 'Cannot connect -- stored password failed to decrypt (wrong or rotated CREDENTIAL_ENCRYPTION_KEY). Re-add this router or restore the correct key.');
+            logger.error(
+                `ROUTER: ${router.name}`,
+                'Cannot connect -- stored password failed to decrypt (wrong or rotated CREDENTIAL_ENCRYPTION_KEY). Re-add this router or restore the correct key.'
+            );
+
             await logActivity({
                 category: 'ROUTER',
                 action: 'CONNECT_ROUTER',
                 status: 'FAILED',
-
                 targetType: 'ROUTER',
                 targetId: String(router.id),
-
                 detail: {
                     routerName: router.name,
                     reason: 'PASSWORD_DECRYPT_FAILED'
                 }
             });
+
             activeConnections[router.id] = {
                 socket: null,
                 status: 'error',
@@ -36,6 +163,7 @@ module.exports = function(activeConnections, broadcastState, wss) {
                 interfaces: [],
                 logs: [],
             };
+
             broadcastState();
             return;
         }
@@ -63,34 +191,43 @@ module.exports = function(activeConnections, broadcastState, wss) {
 
         const client = openSocket(router, {
             onConnect: (protocolLabel) => {
-                logger.info(scope, `${protocolLabel} Socket connected! Sending /login payload...`);
+                logger.info(
+                    scope,
+                    `${protocolLabel} Socket connected! Sending /login payload...`
+                );
+
                 conn.status = 'authenticating';
                 broadcastState();
-                client.write(parser.buildCommandPayload(['/login', `=name=${router.username}`, `=password=${router.password}`]));
+
+                client.write(
+                    parser.buildCommandPayload([
+                        '/login',
+                        `=name=${router.username}`,
+                        `=password=${router.password}`
+                    ])
+                );
             },
+
             onTimeout: () => {}
         });
+
         conn.socket = client;
 
         function startPolling() {
-            conn.pollInterval = setInterval( async () => {
+            conn.pollInterval = setInterval(async () => {
                 if (conn.status !== 'connected') return;
 
                 if (Date.now() - conn.lastSeen > POLL_INTERVAL_MS * 3) {
-                    logger.error(scope, 'Polling timeout (no response). Forcing disconnect.');
-                    await logActivity({
-                        category: 'ROUTER',
-                        action: 'DISCONNECT_ROUTER',
-                        status: 'WARNING',
+                    logger.error(
+                        scope,
+                        'Polling timeout (no response). Forcing disconnect.'
+                    );
 
-                        targetType: 'ROUTER',
-                        targetId: String(router.id),
+                    trackRouterDisconnect(
+                        router,
+                        'POLL_TIMEOUT'
+                    );
 
-                        detail: {
-                            routerName: router.name,
-                            reason: 'POLL_TIMEOUT'
-                        }
-                    });
                     client.destroy();
                     return;
                 }
@@ -98,9 +235,28 @@ module.exports = function(activeConnections, broadcastState, wss) {
                 tempInterfaces = [];
                 tempPppActive = [];
 
-                client.write(parser.buildCommandPayload(['/system/resource/print', '.tag=sys']));
-                client.write(parser.buildCommandPayload(['/interface/print', '=.proplist=name,type,running,disabled,rx-byte,tx-byte', '.tag=int']));
-                client.write(parser.buildCommandPayload(['/ppp/active/print', '=.proplist=.id,name,uptime,caller-id,address', '.tag=ppp-active']));
+                client.write(
+                    parser.buildCommandPayload([
+                        '/system/resource/print',
+                        '.tag=sys'
+                    ])
+                );
+
+                client.write(
+                    parser.buildCommandPayload([
+                        '/interface/print',
+                        '=.proplist=name,type,running,disabled,rx-byte,tx-byte',
+                        '.tag=int'
+                    ])
+                );
+
+                client.write(
+                    parser.buildCommandPayload([
+                        '/ppp/active/print',
+                        '=.proplist=.id,name,uptime,caller-id,address',
+                        '.tag=ppp-active'
+                    ])
+                );
             }, POLL_INTERVAL_MS);
         }
 
@@ -121,36 +277,57 @@ module.exports = function(activeConnections, broadcastState, wss) {
         }
 
         function handleDataSentence(result) {
-            if (result.tag && typeof result.tag === 'string' && result.tag.startsWith('ping-')) {
+            if (
+                result.tag &&
+                typeof result.tag === 'string' &&
+                result.tag.startsWith('ping-')
+            ) {
                 const targetIp = result.tag.substring(5);
+
                 broadcastToAll(wss, {
                     type: 'ping-data',
                     targetIp: targetIp,
                     data: result.data
                 });
+
                 return;
             }
 
             switch (result.tag) {
                 case 'sys': {
-                    conn.latestStats.cpu = parseInt(result.data['cpu-load']) || 0;
-                    const freeMem = parseInt(result.data['free-memory']) || 0;
-                    const totalMem = parseInt(result.data['total-memory']) || 1;
-                    conn.latestStats.mem = Math.round(100 - ((freeMem / totalMem) * 100));
+                    conn.latestStats.cpu =
+                        parseInt(result.data['cpu-load']) || 0;
+
+                    const freeMem =
+                        parseInt(result.data['free-memory']) || 0;
+
+                    const totalMem =
+                        parseInt(result.data['total-memory']) || 1;
+
+                    conn.latestStats.mem =
+                        Math.round(
+                            100 - ((freeMem / totalMem) * 100)
+                        );
+
                     break;
                 }
+
                 case 'int':
                     tempInterfaces.push(result.data);
                     break;
+
                 case 'ip':
                     tempIps.push(result.data);
                     break;
+
                 case 'pppoe':
                     tempPppoe.push(result.data);
                     break;
+
                 case 'ppp-active':
                     tempPppActive.push(result.data);
                     break;
+
                 case 'ppp-profiles':
                     tempPppProfiles.push(result.data);
                     break;
@@ -159,40 +336,79 @@ module.exports = function(activeConnections, broadcastState, wss) {
 
         async function handleDoneSentence(result) {
             if (!isLoggedIn) {
-                logger.info(scope, 'Authentication SUCCESS. Polling engine started.');
+                logger.info(
+                    scope,
+                    'Authentication SUCCESS. Polling engine started.'
+                );
+
+                // A successful connection cancels any pending
+                // 10-second router disconnect notification.
+                routerDisconnectDebouncer.markPresent(
+                    routerKey(router.id),
+                    (missingSince) =>
+                        logRouterReconnect(router, missingSince)
+                );
+
                 await logActivity({
                     category: 'ROUTER',
                     action: 'CONNECT_ROUTER',
                     status: 'SUCCESS',
-
                     targetType: 'ROUTER',
                     targetId: String(router.id),
-
                     detail: {
                         routerName: router.name
                     }
                 });
+
                 isLoggedIn = true;
                 conn.status = 'connected';
+
                 startPolling();
                 return;
             }
 
             if (result.tag === 'int') {
                 applyPollResults();
-            } else if (result.tag === 'ip') {
-                broadcastToAll(wss, { type: 'ip-list', routerId: router.id, data: tempIps });
-                tempIps = [];
-            } else if (result.tag === 'pppoe') {
-                broadcastToAll(wss, { type: 'pppoe-list', routerId: router.id, data: tempPppoe });
-                tempPppoe = [];
-            } else if (result.tag === 'ppp-active') {
-                sessionMonitor.check(router, tempPppActive);
 
-                broadcastToAll(wss, { type: 'ppp-active', routerId: router.id, data: tempPppActive });
+            } else if (result.tag === 'ip') {
+                broadcastToAll(wss, {
+                    type: 'ip-list',
+                    routerId: router.id,
+                    data: tempIps
+                });
+
+                tempIps = [];
+
+            } else if (result.tag === 'pppoe') {
+                broadcastToAll(wss, {
+                    type: 'pppoe-list',
+                    routerId: router.id,
+                    data: tempPppoe
+                });
+
+                tempPppoe = [];
+
+            } else if (result.tag === 'ppp-active') {
+                sessionMonitor.check(
+                    router,
+                    tempPppActive
+                );
+
+                broadcastToAll(wss, {
+                    type: 'ppp-active',
+                    routerId: router.id,
+                    data: tempPppActive
+                });
+
                 tempPppActive = [];
+
             } else if (result.tag === 'ppp-profiles') {
-                broadcastToAll(wss, { type: 'ppp-profiles', routerId: router.id, data: tempPppProfiles });
+                broadcastToAll(wss, {
+                    type: 'ppp-profiles',
+                    routerId: router.id,
+                    data: tempPppProfiles
+                });
+
                 tempPppProfiles = [];
             }
         }
@@ -202,27 +418,40 @@ module.exports = function(activeConnections, broadcastState, wss) {
 
             if (sentence.status === 'data') {
                 handleDataSentence(sentence);
+
             } else if (sentence.status === 'done') {
                 await handleDoneSentence(sentence);
             }
         });
 
         client.on('error', async (err) => {
-            logger.error(scope, 'FATAL SOCKET ERROR:', err.message);
-            await logActivity({
-                category: 'ROUTER',
-                action: isLoggedIn ? 'DISCONNECT_ROUTER' : 'CONNECT_ROUTER',
-                status: 'FAILED',
+            logger.error(
+                scope,
+                'FATAL SOCKET ERROR:',
+                err.message
+            );
 
-                targetType: 'ROUTER',
-                targetId: String(router.id),
+            if (isLoggedIn) {
+                trackRouterDisconnect(
+                    router,
+                    'SOCKET_ERROR',
+                    err.message
+                );
+            } else {
+                await logActivity({
+                    category: 'ROUTER',
+                    action: 'CONNECT_ROUTER',
+                    status: 'FAILED',
+                    targetType: 'ROUTER',
+                    targetId: String(router.id),
+                    detail: {
+                        routerName: router.name,
+                        reason: 'SOCKET_ERROR',
+                        error: err.message
+                    }
+                });
+            }
 
-                detail: {
-                    routerName: router.name,
-                    reason: 'SOCKET_ERROR',
-                    error: err.message
-                }
-            });
             if (activeConnections[router.id]) {
                 activeConnections[router.id].status = 'error';
                 broadcastState();
@@ -230,9 +459,15 @@ module.exports = function(activeConnections, broadcastState, wss) {
         });
 
         client.on('close', async (hadError) => {
-            logger.info(scope, `Connection CLOSED. (Caused by error: ${hadError})`);
+            logger.info(
+                scope,
+                `Connection CLOSED. (Caused by error: ${hadError})`
+            );
+
             if (activeConnections[router.id]) {
-                clearInterval(activeConnections[router.id].pollInterval);
+                clearInterval(
+                    activeConnections[router.id].pollInterval
+                );
 
                 activeConnections[router.id].status = 'disconnected';
                 broadcastState();
@@ -243,28 +478,36 @@ module.exports = function(activeConnections, broadcastState, wss) {
     }
 
     async function disconnectDevice(id) {
-        const router = Object.values(activeConnections).find(c => c === activeConnections[id]);
+        const router =
+            Object.values(activeConnections)
+                .find(c => c === activeConnections[id]);
 
         await logActivity({
             category: 'ROUTER',
             action: 'DISCONNECT_ROUTER',
             status: 'INFO',
-
             targetType: 'ROUTER',
             targetId: String(id),
-
             detail: {
                 reason: 'MANUAL_DISCONNECT'
             }
         });
+
         const conn = activeConnections[id];
+
         if (!conn) return;
 
         clearInterval(conn.pollInterval);
-        if (conn.socket) conn.socket.destroy();
+
+        if (conn.socket) {
+            conn.socket.destroy();
+        }
 
         delete activeConnections[id];
     }
 
-    return { connectToDevice, disconnectDevice };
+    return {
+        connectToDevice,
+        disconnectDevice
+    };
 };

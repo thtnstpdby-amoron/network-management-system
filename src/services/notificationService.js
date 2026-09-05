@@ -1,5 +1,3 @@
-
-
 const { pool } = require('../db/pool.js');
 const pushService = require('./pushService.js');
 const { canSeeDevice } = require('../utils/areaAccess.js');
@@ -7,6 +5,8 @@ const { canSeeDevice } = require('../utils/areaAccess.js');
 const CATEGORY_TITLE = {
     PPPOE_DISCONNECT: 'PPPoE Disconnect',
     ONU_OFFLINE: 'ONU Offline',
+    ROUTER_DISCONNECT: 'Router Disconnected',
+    OLT_DISCONNECT: 'OLT Disconnected',
 };
 
 function titleForCategory(category) {
@@ -66,7 +66,11 @@ async function getUnreadActiveCount(session) {
     return result.rows[0].count;
 }
 
-async function getNotificationsForDevice(deviceType, deviceId, limit = DEVICE_HISTORY_LIMIT) {
+async function getNotificationsForDevice(
+    deviceType,
+    deviceId,
+    limit = DEVICE_HISTORY_LIMIT
+) {
     const result = await pool.query(
         `
         SELECT id, router_id, device_type, device_id, device_name, category, message, created_at, occurred_at, read, resolved_at, downtime_ms
@@ -86,7 +90,9 @@ async function markNotificationRead(id, session) {
         `SELECT device_type, area FROM system_alerts WHERE id = $1`,
         [id]
     );
+
     const row = lookup.rows[0];
+
     if (!row) return;
 
     if (!canSeeDevice(session, row.device_type, row.area)) return;
@@ -120,11 +126,27 @@ async function markAllNotificationsRead(session) {
     );
 }
 
-async function createNotification({ deviceType, deviceId, deviceName, category, message, pushTag, area, occurredAt }) {
+async function createNotification({
+    deviceType,
+    deviceId,
+    deviceName,
+    category,
+    message,
+    pushTag,
+    area,
+    occurredAt
+}) {
     const result = await pool.query(
         `
         INSERT INTO system_alerts (
-            router_id, device_type, device_id, device_name, category, message, area, occurred_at
+            router_id,
+            device_type,
+            device_id,
+            device_name,
+            category,
+            message,
+            area,
+            occurred_at
         )
         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, now()))
         RETURNING *
@@ -147,7 +169,8 @@ async function createNotification({ deviceType, deviceId, deviceName, category, 
         `
         DELETE FROM system_alerts
         WHERE id IN (
-            SELECT id FROM system_alerts
+            SELECT id
+            FROM system_alerts
             ORDER BY created_at DESC
             OFFSET 200
         )
@@ -155,55 +178,93 @@ async function createNotification({ deviceType, deviceId, deviceName, category, 
     );
 
     if (global.wss) {
-
         global.wss.clients.forEach(client => {
-            if (client.readyState !== 1 ) return;
+            if (client.readyState !== 1) return;
             if (!canSeeDevice(client.session, deviceType, area)) return;
-            client.send(JSON.stringify({ type: 'notification-new', data: notification }));
+
+            client.send(
+                JSON.stringify({
+                    type: 'notification-new',
+                    data: notification
+                })
+            );
         });
     }
 
     try {
         await pushService.sendNotification({
             id: notification.id,
-
             title: titleForCategory(category),
             body: message,
             category,
             tag: pushTag || `${deviceType}-${deviceId}-${category}`,
             url: '/index.html',
-        }, { deviceType, area });
+        }, {
+            deviceType,
+            area
+        });
     } catch (err) {
-        console.error('[NOTIFICATIONS] Push send failed:', err.message);
+        console.error(
+            '[NOTIFICATIONS] Push send failed:',
+            err.message
+        );
     }
 
     return notification;
 }
 
-async function resolveNotification({ deviceType, deviceId, category, downtimeMs }) {
+async function resolveNotification({
+    deviceType,
+    deviceId,
+    category,
+    downtimeMs
+}) {
     const result = await pool.query(
         `
         UPDATE system_alerts
-        SET resolved_at = now(), downtime_ms = $4
+        SET
+            resolved_at = now(),
+            downtime_ms = $4
         WHERE id = (
-            SELECT id FROM system_alerts
-            WHERE device_type = $1 AND device_id = $2 AND category = $3 AND resolved_at IS NULL
+            SELECT id
+            FROM system_alerts
+            WHERE
+                device_type = $1
+                AND device_id = $2
+                AND category = $3
+                AND resolved_at IS NULL
             ORDER BY created_at DESC
             LIMIT 1
         )
         RETURNING *
         `,
-        [deviceType, deviceId, category, downtimeMs]
+        [
+            deviceType,
+            deviceId,
+            category,
+            downtimeMs
+        ]
     );
 
     const resolved = result.rows[0];
+
     if (!resolved) return null;
 
     if (global.wss) {
         global.wss.clients.forEach(client => {
             if (client.readyState !== 1) return;
-            if (!canSeeDevice(client.session, deviceType, resolved.area)) return;
-            client.send(JSON.stringify({ type: 'notification-resolved', data: resolved }));
+            if (!canSeeDevice(
+                client.session,
+                deviceType,
+                resolved.area
+            )) return;
+
+            client.send(
+                JSON.stringify({
+                    type: 'notification-resolved',
+                    data: resolved
+                })
+            );
         });
     }
 
@@ -221,4 +282,3 @@ module.exports = {
     createNotification,
     resolveNotification,
 };
-
