@@ -6,6 +6,16 @@ SERVICE_USER="nms"
 ENV_FILE="${INSTALL_DIR}/.env.production"
 BACKUP_DIR="${INSTALL_DIR}/backups"
 
+WORK_DIR=""
+
+cleanup() {
+    if [[ -n "$WORK_DIR" && -d "$WORK_DIR" ]]; then
+        rm -rf "$WORK_DIR"
+    fi
+}
+
+trap cleanup EXIT
+
 load_env() {
     if [[ ! -f "$ENV_FILE" ]]; then
         echo "Can't find ${ENV_FILE} -- is NMS installed?" >&2
@@ -35,11 +45,48 @@ prompt_github_token() {
 github_api() {
     local token="$1"
     local url="$2"
+    local response
+    local http_code
 
-    curl -fsSL \
-        -H "Authorization: token ${token}" \
-        -H "Accept: application/vnd.github+json" \
-        "$url"
+    if ! response=$(
+        curl -sS \
+            -w $'\n%{http_code}' \
+            -H "Authorization: Bearer ${token}" \
+            -H "Accept: application/vnd.github+json" \
+            "$url"
+    ); then
+        echo "Failed to contact GitHub API." >&2
+        echo "Check the server's Internet connection and DNS." >&2
+        return 1
+    fi
+
+    http_code="${response##*$'\n'}"
+    response="${response%$'\n'*}"
+
+    if [[ "$http_code" != "200" ]]; then
+        echo "GitHub API request failed (HTTP ${http_code})." >&2
+
+        case "$http_code" in
+            401)
+                echo "The GitHub token is invalid or expired." >&2
+                ;;
+            403)
+                echo "GitHub rejected the request. Check the token permissions or API rate limit." >&2
+                ;;
+            404)
+                echo "The GitHub repository or releases could not be found." >&2
+                echo "Repository: ${NMS_REPO_OWNER}/${NMS_REPO_NAME}" >&2
+                ;;
+            *)
+                echo "GitHub response:" >&2
+                echo "$response" >&2
+                ;;
+        esac
+
+        return 1
+    fi
+
+    printf '%s\n' "$response"
 }
 
 cmd_status() {
@@ -242,7 +289,8 @@ select_release() {
     local tag prerelease
 
     while IFS= read -r line; do
-        tag=$(echo "$line" | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/')
+        tag=$(echo "$line" |
+            sed 's/.*"tag_name": *"\([^"]*\)".*/\1/')
 
         prerelease=$(echo "$releases" |
             awk -v tag="$tag" '
@@ -255,7 +303,7 @@ select_release() {
             grep -o 'true\|false' |
             head -1)
 
-        ((i+=1))
+        i=$((i + 1))
 
         if [[ "$prerelease" == "true" ]]; then
             echo "  ${i}) ${tag} [pre-release]"
@@ -277,7 +325,7 @@ select_release() {
         fi
 
         if [[ "$selection" =~ ^[0-9]+$ ]] &&
-           (( selection >= 1 && selection <= count ))
+            (( selection >= 1 && selection <= count ))
         then
             break
         fi
@@ -325,7 +373,10 @@ cmd_update_check() {
     echo "GitHub authentication is required."
     github_token=$(prompt_github_token)
 
-    releases=$(get_releases "$github_token")
+    releases=$(get_releases "$github_token") || {
+        unset github_token
+        exit 1
+    }
 
     latest=$(
         echo "$releases" |
@@ -362,9 +413,15 @@ cmd_update() {
     echo "GitHub authentication is required."
     github_token=$(prompt_github_token)
 
-    releases=$(get_releases "$github_token")
+    if ! releases=$(get_releases "$github_token"); then
+        unset github_token
+        exit 1
+    fi
 
-    select_release "$releases"
+    if ! select_release "$releases"; then
+        unset github_token
+        exit 1
+    fi
 
     latest_tag="$SELECTED_TAG"
     latest_url="$SELECTED_URL"
@@ -388,13 +445,25 @@ cmd_update() {
     echo "Downloading ${latest_tag}..."
 
     work=$(mktemp -d)
+    WORK_DIR="$work"
 
-    curl -fsSL \
-        -H "Authorization: token ${github_token}" \
+    if ! curl -fSL \
+        -H "Authorization: Bearer ${github_token}" \
+        -H "Accept: application/octet-stream" \
         -o "${work}/release.tar.gz" \
         "$latest_url"
+    then
+        echo "Failed to download ${latest_tag}." >&2
+        unset github_token
+        exit 1
+    fi
 
     unset github_token
+
+    if [[ ! -s "${work}/release.tar.gz" ]]; then
+        echo "Downloaded release archive is empty." >&2
+        exit 1
+    fi
 
     echo "Keeping previous version as a rollback point..."
 
@@ -403,9 +472,21 @@ cmd_update() {
 
     echo "Extracting release..."
 
-    tar -xzf "${work}/release.tar.gz" \
+    if ! tar -xzf "${work}/release.tar.gz" \
         -C "$work" \
         --strip-components=1
+    then
+        echo "Failed to extract release archive." >&2
+        exit 1
+    fi
+
+    if [[ ! -f "${work}/package.json" ||
+          ! -d "${work}/src" ||
+          ! -d "${work}/dist" ]]
+    then
+        echo "Release archive does not contain the expected NMS files." >&2
+        exit 1
+    fi
 
     rsync -a \
         --exclude='.env.production' \
@@ -419,10 +500,20 @@ cmd_update() {
     cd "$INSTALL_DIR"
 
     echo "Installing dependencies..."
-    npm ci --omit=dev
+
+    if ! npm ci --omit=dev; then
+        echo "Dependency installation failed." >&2
+        echo "Run 'nms rollback' to restore the previous version." >&2
+        exit 1
+    fi
 
     echo "Restarting service..."
-    systemctl restart nms
+
+    if ! systemctl restart nms; then
+        echo "Failed to restart NMS service." >&2
+        echo "Run 'nms rollback' to revert." >&2
+        exit 1
+    fi
 
     sleep 2
 
@@ -436,8 +527,6 @@ cmd_update() {
         echo "Run 'nms rollback' to revert." >&2
         exit 1
     fi
-
-    rm -rf "$work"
 }
 
 cmd_rollback() {
