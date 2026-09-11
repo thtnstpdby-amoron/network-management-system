@@ -76,10 +76,8 @@ function trackRouterDisconnect(router, reason, error = null) {
 
     trackedRouterDisconnects.add(key);
 
-    // Activity log happens immediately.
     logRouterDisconnect(router, reason, error);
 
-    // Notification happens only after the 10-second grace period.
     routerDisconnectDebouncer.markMissing(
         key,
         (missingSince) =>
@@ -341,8 +339,6 @@ module.exports = function(activeConnections, broadcastState, wss) {
                     'Authentication SUCCESS. Polling engine started.'
                 );
 
-                // A successful connection cancels any pending
-                // 10-second router disconnect notification.
                 routerDisconnectDebouncer.markPresent(
                     routerKey(router.id),
                     (missingSince) =>
