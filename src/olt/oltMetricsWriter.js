@@ -3,12 +3,27 @@ const { pool } = require('../db/pool.js');
 
 let onuBuffer = [];
 
+const MAX_BUFFER_SIZE = 5000;
+
+function stripInvalidBytes(value) {
+    if (typeof value !== 'string') return value;
+    return value.replace(/\u0000/g, '');
+}
+
+function sanitize(row) {
+    const clean = {};
+    for (const key of Object.keys(row)) {
+        clean[key] = stripInvalidBytes(row[key]);
+    }
+    return clean;
+}
+
 function queueOnuMetrics(oltId, onus) {
     if (!onus || onus.length === 0) return;
 
     const now = new Date();
     onus.forEach(onu => {
-        onuBuffer.push({
+        onuBuffer.push(sanitize({
             olt_id: oltId,
             onu_index: onu.index,
             serial: onu.serial,
@@ -33,8 +48,14 @@ function queueOnuMetrics(oltId, onus) {
             temperature_c: onu.temperatureC ?? null,
 
             recorded_at: now,
-        });
+        }));
     });
+
+    if (onuBuffer.length > MAX_BUFFER_SIZE) {
+        const dropped = onuBuffer.length - MAX_BUFFER_SIZE;
+        logger.error('OLT-DB', `Buffer exceeded ${MAX_BUFFER_SIZE}, dropping oldest ${dropped} rows to prevent runaway growth.`);
+        onuBuffer = onuBuffer.slice(dropped);
+    }
 }
 
 const COLUMNS = [
@@ -58,23 +79,53 @@ const COLUMNS = [
     'bias_current_ma',
     'voltage_v',
     'temperature_c',
+    'recorded_at',
 ];
 
-async function flushOnuMetrics(batch) {
-    if (batch.length === 0) return;
-
+function buildInsert(rows) {
     const values = [];
-    const placeholders = batch.map((m, i) => {
+    const placeholders = rows.map((m, i) => {
         const base = i * COLUMNS.length;
         COLUMNS.forEach(col => values.push(m[col]));
         const params = COLUMNS.map((_, j) => `$${base + j + 1}`).join(', ');
         return `(${params})`;
     }).join(', ');
 
-    await pool.query(
-        `INSERT INTO olt_onu_metrics (${COLUMNS.join(', ')}) VALUES ${placeholders}`,
-        values
-    );
+    return {
+        text: `INSERT INTO olt_onu_metrics (${COLUMNS.join(', ')}) VALUES ${placeholders}`,
+        values,
+    };
+}
+
+async function insertOneByOne(rows) {
+    let succeeded = 0;
+    let failed = 0;
+
+    for (const row of rows) {
+        const { text, values } = buildInsert([row]);
+        try {
+            await pool.query(text, values);
+            succeeded++;
+        } catch (err) {
+            failed++;
+            logger.error('OLT-DB', `Row rejected (olt_id=${row.olt_id}, onu_index=${row.onu_index}): ${err.message}`);
+        }
+    }
+
+    logger.warn('OLT-DB', `Per-row fallback finished: ${succeeded} inserted, ${failed} rejected.`);
+}
+
+async function flushOnuMetrics(batch) {
+    if (batch.length === 0) return;
+
+    const { text, values } = buildInsert(batch);
+
+    try {
+        await pool.query(text, values);
+    } catch (err) {
+        logger.error('OLT-DB', `Batch insert failed (${batch.length} rows): ${err.message}. Falling back to per-row insert.`);
+        await insertOneByOne(batch);
+    }
 }
 
 async function flush() {
@@ -83,12 +134,7 @@ async function flush() {
     const batch = onuBuffer;
     onuBuffer = [];
 
-    try {
-        await flushOnuMetrics(batch);
-    } catch (err) {
-        logger.error('OLT-DB', 'Batch insert failed:', err.message);
-        onuBuffer = [...batch, ...onuBuffer];
-    }
+    await flushOnuMetrics(batch);
 }
 
 setInterval(flush, 30000).unref();
