@@ -3,6 +3,7 @@ set -euo pipefail
 
 INSTALL_DIR="/opt/nms"
 SERVICE_USER="nms"
+SERVICE_GROUP="nms"
 ENV_FILE="${INSTALL_DIR}/.env.production"
 BACKUP_DIR="${INSTALL_DIR}/backups"
 
@@ -23,7 +24,7 @@ load_env() {
     fi
 
     set -a
-    # shellcheck disable=SC1090
+
     source "$ENV_FILE"
     set +a
 }
@@ -31,8 +32,8 @@ load_env() {
 prompt_github_token() {
     local token
 
-    read -rsp "GitHub PAT: " token
-    echo
+    read -rsp "GitHub PAT: " token >&2
+    echo >&2
 
     if [[ -z "$token" ]]; then
         echo "GitHub PAT cannot be empty." >&2
@@ -71,7 +72,7 @@ github_api() {
                 echo "The GitHub token is invalid or expired." >&2
                 ;;
             403)
-                echo "GitHub rejected the request. Check the token permissions or API rate limit." >&2
+                echo "GitHub rejected the request. Check token permissions or API rate limits." >&2
                 ;;
             404)
                 echo "The GitHub repository or releases could not be found." >&2
@@ -110,7 +111,6 @@ cmd_status() {
     fi
 
     echo
-
     echo "== Disk space =="
     df -h / | tail -1
 }
@@ -125,9 +125,12 @@ cmd_logs() {
 
 cmd_backup() {
     load_env
+
     mkdir -p "$BACKUP_DIR"
 
-    local ts file
+    local ts
+    local file
+
     ts=$(date +%Y%m%d-%H%M%S)
     file="${BACKUP_DIR}/nms-${ts}.sql.gz"
 
@@ -174,6 +177,7 @@ cmd_restore() {
     systemctl stop nms
 
     echo "Restoring..."
+
     gunzip -c "$file" | PGPASSWORD="$DB_PASSWORD" psql \
         -h "$DB_HOST" \
         -p "$DB_PORT" \
@@ -263,7 +267,8 @@ cmd_version() {
 get_releases() {
     local token="$1"
 
-    github_api "$token" \
+    github_api \
+        "$token" \
         "https://api.github.com/repos/${NMS_REPO_OWNER}/${NMS_REPO_NAME}/releases?per_page=30"
 }
 
@@ -286,22 +291,30 @@ select_release() {
     echo
 
     local i=0
-    local tag prerelease
+    local tag
+    local prerelease
 
     while IFS= read -r line; do
-        tag=$(echo "$line" |
-            sed 's/.*"tag_name": *"\([^"]*\)".*/\1/')
+        tag=$(
+            echo "$line" |
+            sed 's/.*"tag_name": *"\([^"]*\)".*/\1/'
+        )
 
-        prerelease=$(echo "$releases" |
+        prerelease=$(
+            echo "$releases" |
             awk -v tag="$tag" '
-                $0 ~ "\"tag_name\": \"" tag "\"" { found=1 }
+                $0 ~ "\"tag_name\": \"" tag "\"" {
+                    found=1
+                }
+
                 found && /"prerelease":/ {
                     print $0
                     exit
                 }
             ' |
             grep -o 'true\|false' |
-            head -1)
+            head -1
+        )
 
         i=$((i + 1))
 
@@ -310,6 +323,7 @@ select_release() {
         else
             echo "  ${i}) ${tag}"
         fi
+
     done < <(
         echo "$releases" |
         grep '"tag_name":'
@@ -340,22 +354,44 @@ select_release() {
         sed 's/.*"tag_name": *"\([^"]*\)".*/\1/'
     )
 
+    if [[ -z "$selected_tag" ]]; then
+        echo "Could not determine the selected release tag." >&2
+        return 1
+    fi
+
+
     selected_url=$(
         echo "$releases" |
         awk -v tag="$selected_tag" '
-            $0 ~ "\"tag_name\": \"" tag "\"" { found=1 }
-            found && /"browser_download_url":/ {
-                match($0, /"browser_download_url": *"([^"]+\.tar\.gz)"/, m)
+            $0 ~ "\"tag_name\": \"" tag "\"" {
+                found=1
+            }
+
+            found && /"url": "https:\/\/api\.github\.com\/repos\/.*\/releases\/assets\// {
+                match(
+                    $0,
+                    /"url": "([^"]*\/releases\/assets\/[0-9]+)"/,
+                    m
+                )
+
                 if (m[1] != "") {
                     print m[1]
                     exit
                 }
             }
+
+            found && /"browser_download_url":/ {
+                # Stop scanning if we have passed assets and somehow
+                # did not find an API asset URL.
+                #
+                # We deliberately do NOT use browser_download_url here.
+                next
+            }
         '
     )
 
-    if [[ -z "$selected_tag" || -z "$selected_url" ]]; then
-        echo "Could not find the release asset for the selected version." >&2
+    if [[ -z "$selected_url" ]]; then
+        echo "Could not find the GitHub API asset URL for ${selected_tag}." >&2
         return 1
     fi
 
@@ -366,7 +402,10 @@ select_release() {
 cmd_update_check() {
     load_env
 
-    local current latest github_token releases
+    local current
+    local latest
+    local github_token
+    local releases
 
     current=$(cmd_version)
 
@@ -380,10 +419,18 @@ cmd_update_check() {
 
     latest=$(
         echo "$releases" |
-        grep '"prerelease": false' -B 20 |
-        grep '"tag_name":' |
-        head -1 |
-        sed 's/.*"tag_name": *"\([^"]*\)".*/\1/'
+        awk '
+            /"tag_name":/ {
+                tag=$0
+                sub(/.*"tag_name": *"/, "", tag)
+                sub(/".*/, "", tag)
+            }
+
+            /"prerelease": false/ && tag != "" {
+                print tag
+                exit
+            }
+        '
     )
 
     unset github_token
@@ -407,8 +454,11 @@ cmd_update_check() {
 cmd_update() {
     load_env
 
-    local github_token releases work
-    local latest_tag latest_url
+    local github_token
+    local releases
+    local work
+    local latest_tag
+    local latest_url
 
     echo "GitHub authentication is required."
     github_token=$(prompt_github_token)
@@ -447,7 +497,13 @@ cmd_update() {
     work=$(mktemp -d)
     WORK_DIR="$work"
 
-    if ! curl -fSL \
+    echo
+    echo "Release asset API URL:"
+    echo "$latest_url"
+    echo
+
+    if ! curl \
+        -fSL \
         -H "Authorization: Bearer ${github_token}" \
         -H "Accept: application/octet-stream" \
         -o "${work}/release.tar.gz" \
@@ -468,38 +524,48 @@ cmd_update() {
     echo "Keeping previous version as a rollback point..."
 
     rm -rf "${INSTALL_DIR}.previous"
-    cp -r "$INSTALL_DIR" "${INSTALL_DIR}.previous"
+
+    cp -a \
+        "$INSTALL_DIR" \
+        "${INSTALL_DIR}.previous"
 
     echo "Extracting release..."
 
-    if ! tar -xzf "${work}/release.tar.gz" \
-        -C "$work" \
+    mkdir -p "${work}/extracted"
+
+    if ! tar \
+        -xzf "${work}/release.tar.gz" \
+        -C "${work}/extracted" \
         --strip-components=1
     then
         echo "Failed to extract release archive." >&2
         exit 1
     fi
 
-    if [[ ! -f "${work}/package.json" ||
-          ! -d "${work}/src" ||
-          ! -d "${work}/dist" ]]
+    if [[ ! -f "${work}/extracted/package.json" ]] ||
+       [[ ! -d "${work}/extracted/src" ]] ||
+       [[ ! -d "${work}/extracted/dist" ]] ||
+       [[ ! -f "${work}/extracted/index.js" ]]
     then
         echo "Release archive does not contain the expected NMS files." >&2
         exit 1
     fi
 
+    echo "Installing release files..."
+
     rsync -a \
+        --delete \
         --exclude='.env.production' \
         --exclude='backups' \
         --exclude='node_modules' \
-        "${work}/" \
+        "${work}/extracted/" \
         "${INSTALL_DIR}/"
 
     echo "$latest_tag" > "${INSTALL_DIR}/VERSION"
 
-    cd "$INSTALL_DIR"
-
     echo "Installing dependencies..."
+
+    cd "$INSTALL_DIR"
 
     if ! npm ci --omit=dev; then
         echo "Dependency installation failed." >&2
@@ -507,10 +573,36 @@ cmd_update() {
         exit 1
     fi
 
+    echo "Fixing NMS ownership and permissions..."
+
+    chown -R "${SERVICE_USER}:${SERVICE_GROUP}" "$INSTALL_DIR"
+
+    find "$INSTALL_DIR" -type d -exec chmod 750 {} \;
+
+    find "$INSTALL_DIR" -type f -exec chmod 640 {} \;
+
+
+    chmod 750 "$INSTALL_DIR"
+
+    if [[ -f "$ENV_FILE" ]]; then
+        chown "${SERVICE_USER}:${SERVICE_GROUP}" "$ENV_FILE"
+        chmod 600 "$ENV_FILE"
+    fi
+
+    if [[ -f "${INSTALL_DIR}/VERSION" ]]; then
+        chmod 640 "${INSTALL_DIR}/VERSION"
+    fi
+
     echo "Restarting service..."
+
+    systemctl daemon-reload
 
     if ! systemctl restart nms; then
         echo "Failed to restart NMS service." >&2
+        echo
+        echo "Recent service logs:"
+        journalctl -u nms -n 30 --no-pager || true
+        echo
         echo "Run 'nms rollback' to revert." >&2
         exit 1
     fi
@@ -523,7 +615,11 @@ cmd_update() {
         echo "Now running ${latest_tag}."
     else
         echo
-        echo "Service failed to start after update."
+        echo "Service failed to start after update." >&2
+        echo
+        echo "Recent service logs:"
+        journalctl -u nms -n 30 --no-pager || true
+        echo
         echo "Run 'nms rollback' to revert." >&2
         exit 1
     fi
@@ -537,16 +633,39 @@ cmd_rollback() {
 
     echo "Rolling back..."
 
-    systemctl stop nms
+    systemctl stop nms || true
 
     rm -rf "${INSTALL_DIR}.rollback-failed"
 
-    mv "$INSTALL_DIR" "${INSTALL_DIR}.rollback-failed"
-    mv "${INSTALL_DIR}.previous" "$INSTALL_DIR"
+    mv \
+        "$INSTALL_DIR" \
+        "${INSTALL_DIR}.rollback-failed"
 
+    mv \
+        "${INSTALL_DIR}.previous" \
+        "$INSTALL_DIR"
+
+    chown -R "${SERVICE_USER}:${SERVICE_GROUP}" "$INSTALL_DIR"
+
+    find "$INSTALL_DIR" -type d -exec chmod 750 {} \;
+    find "$INSTALL_DIR" -type f -exec chmod 640 {} \;
+
+    chmod 750 "$INSTALL_DIR"
+
+    if [[ -f "$ENV_FILE" ]]; then
+        chmod 600 "$ENV_FILE"
+    fi
+
+    systemctl daemon-reload
     systemctl start nms
 
-    echo "Rolled back to $(cmd_version)."
+    if systemctl is-active --quiet nms; then
+        echo "Rolled back to $(cmd_version)."
+    else
+        echo "Rollback completed, but the service still failed to start." >&2
+        journalctl -u nms -n 50 --no-pager || true
+        exit 1
+    fi
 }
 
 cmd_doctor() {
@@ -583,6 +702,30 @@ cmd_doctor() {
     echo -n "Caddy active: "
     systemctl is-active caddy || true
 
+    echo
+    echo "== Directory permissions =="
+
+    if [[ -d "$INSTALL_DIR" ]]; then
+        ls -ld "$INSTALL_DIR"
+    else
+        echo "NMS install directory missing: $INSTALL_DIR"
+    fi
+
+    if id "$SERVICE_USER" >/dev/null 2>&1; then
+        echo -n "NMS user can access install directory: "
+
+        if sudo -u "$SERVICE_USER" test -x "$INSTALL_DIR"; then
+            echo "yes"
+        else
+            echo "NO"
+        fi
+    else
+        echo "NMS service user does not exist: $SERVICE_USER"
+    fi
+
+    echo
+    echo "== Environment =="
+
     for var in \
         NODE_ENV \
         DB_HOST \
@@ -599,7 +742,7 @@ cmd_doctor() {
     done
 
     if [[ -z "${FCM_SERVICE_ACCOUNT_JSON:-}" ]]; then
-        echo "Note: FCM_SERVICE_ACCOUNT_JSON not set -- Android push notifications are disabled (this is fine if you're not using the Android client)."
+        echo "Note: FCM_SERVICE_ACCOUNT_JSON not set -- Android push notifications are disabled."
     fi
 }
 
@@ -633,6 +776,7 @@ cmd_uninstall() {
     systemctl disable nms || true
 
     rm -f /etc/systemd/system/nms.service
+
     systemctl daemon-reload
 
     read -rp \
@@ -654,7 +798,7 @@ cmd_uninstall() {
         "${INSTALL_DIR}.previous" \
         "${INSTALL_DIR}.rollback-failed"
 
-    echo "Uninstalled. Caddy and Postgres themselves were left installed."
+    echo "Uninstalled. Caddy and PostgreSQL were left installed."
 }
 
 usage() {
@@ -665,8 +809,8 @@ nms -- manage this NMS install
   nms logs [-f]           Recent logs, or follow live
   nms backup              Dump the database
   nms backup list         List existing backups
-  nms restore <file>      Restore from a backup (destructive, asks to confirm)
-  nms create-admin        CLI escape hatch if locked out of the web UI
+  nms restore <file>      Restore from a backup
+  nms create-admin        Create an admin directly from CLI
   nms reset-password <u>  Reset a user's password directly
   nms version             Currently installed version
   nms update --check      Check the latest stable release
