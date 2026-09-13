@@ -21,6 +21,10 @@ const {
 } = require('./oltMetricsWriter.js');
 
 const {
+    queueOnuMacs
+} = require('./oltMacWriter.js');
+
+const {
     OLT_FAST_POLL_INTERVAL_MS,
     OLT_POLL_TIMEOUT_MULTIPLIER
 } = require('./oltConstants.js');
@@ -451,6 +455,11 @@ module.exports = function (activeOltConnections, broadcastOltState) {
             queueOnuMetrics(
                 olt.id,
                 onus
+            );
+
+            queueOnuMacs(
+                olt.id,
+                conn.poller.getMacs()
             );
 
             broadcastOltState();

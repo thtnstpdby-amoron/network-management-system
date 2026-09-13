@@ -295,5 +295,28 @@ ALTER TABLE olt_onu_metrics ADD COLUMN IF NOT EXISTS bias_current_ma REAL;
 ALTER TABLE olt_onu_metrics ADD COLUMN IF NOT EXISTS voltage_v REAL;
 ALTER TABLE olt_onu_metrics ADD COLUMN IF NOT EXISTS temperature_c REAL;
 
+ALTER TABLE olt_onu_metrics ADD COLUMN IF NOT EXISTS pon_id INTEGER;
+ALTER TABLE olt_onu_metrics ADD COLUMN IF NOT EXISTS onu_number INTEGER;
+
+CREATE INDEX IF NOT EXISTS idx_olt_onu_metrics_pon
+    ON olt_onu_metrics (olt_id, pon_id, onu_number);
+
 CREATE INDEX IF NOT EXISTS idx_olt_onu_metrics_mac
     ON olt_onu_metrics (mac);
+
+
+CREATE TABLE IF NOT EXISTS olt_onu_macs (
+    id BIGSERIAL PRIMARY KEY,
+    olt_id TEXT NOT NULL,
+    onu_index TEXT NOT NULL,
+    mac TEXT NOT NULL,
+    vlan INTEGER NOT NULL,
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (olt_id, onu_index, mac, vlan)
+);
+
+CREATE INDEX IF NOT EXISTS idx_olt_onu_macs_lookup
+    ON olt_onu_macs (olt_id, onu_index);
+
+CREATE INDEX IF NOT EXISTS idx_olt_onu_macs_mac
+    ON olt_onu_macs (mac);

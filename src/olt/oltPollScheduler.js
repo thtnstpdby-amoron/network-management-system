@@ -17,7 +17,8 @@ const {
     OLT_FAST_POLL_INTERVAL_MS,
     OLT_SLOW_POLL_TICK_MS,
     OLT_SLOW_POLL_BATCH_SIZE,
-    OLT_FAST_POLL_OPTICAL_FIELDS
+    OLT_FAST_POLL_OPTICAL_FIELDS,
+    OLT_MAC_POLL_INTERVAL_MS
 } = require('./oltConstants.js');
 
 function oidsForIndex(table, index) {
@@ -30,12 +31,21 @@ function oidsForIndex(table, index) {
 function createPoller(session, profile, scope = 'OLT-POLLER') {
 
     const rows = new Map();
+    const macs = new Map();
     let cursor = 0;
 
     let fastTimer = null;
     let slowTimer = null;
+    let macTimer = null;
     let fastRunning = false;
     let slowRunning = false;
+    let macRunning = false;
+
+    const supportsMacTable = Boolean(
+        profile.ONU.MAC_TABLE &&
+        profile.ONU.MAC_TABLE.BASE &&
+        typeof profile.decodeMacBinding === 'function'
+    );
 
     let consecutiveFastFailures = 0;
     let lastFastSuccess = null;
@@ -84,6 +94,7 @@ function createPoller(session, profile, scope = 'OLT-POLLER') {
             rows.set(index, {
                 ...prior,
                 ponId: profile.getPonId(index),
+                onuId: profile.getOnuId ? profile.getOnuId(index) : null,
                 index,
                 ...(identity[index] || {}),
                 ...(status[index] || {}),
@@ -141,6 +152,7 @@ function createPoller(session, profile, scope = 'OLT-POLLER') {
 
                 rows.set(index, {
                     ponId: profile.getPonId(index),
+                    onuId: profile.getOnuId ? profile.getOnuId(index) : null,
                     index,
                     statusCode: code,
                     status,
@@ -260,10 +272,66 @@ function createPoller(session, profile, scope = 'OLT-POLLER') {
         }
     }
 
+    async function macTick() {
+
+        if (!supportsMacTable) {
+            return;
+        }
+
+        const varbinds = await walkTable(session, profile.ONU.MAC_TABLE.BASE);
+
+        const fresh = new Map();
+
+        for (const vb of varbinds) {
+
+            const decoded = profile.decodeMacBinding(vb);
+
+            if (!decoded) {
+                continue;
+            }
+
+            const { onuIndex, mac, vlan } = decoded;
+
+            if (!fresh.has(onuIndex)) {
+                fresh.set(onuIndex, []);
+            }
+
+            fresh.get(onuIndex).push({ mac, vlan });
+        }
+
+        macs.clear();
+
+        for (const [onuIndex, entries] of fresh.entries()) {
+            macs.set(onuIndex, entries);
+        }
+    }
+
+    async function safeMacTick() {
+
+        if (macRunning || !supportsMacTable) {
+            return;
+        }
+
+        macRunning = true;
+
+        try {
+            await macTick();
+        } catch (err) {
+            logger.warn(scope, `MAC table poll failed: ${err.message}`);
+        } finally {
+            macRunning = false;
+        }
+    }
+
     function start() {
 
         fastTimer = setInterval(safeFastTick, OLT_FAST_POLL_INTERVAL_MS);
         slowTimer = setInterval(safeSlowTick, OLT_SLOW_POLL_TICK_MS);
+
+        if (supportsMacTable) {
+            macTimer = setInterval(safeMacTick, OLT_MAC_POLL_INTERVAL_MS);
+            safeMacTick();
+        }
 
         return safeFastTick();
     }
@@ -272,9 +340,11 @@ function createPoller(session, profile, scope = 'OLT-POLLER') {
 
         clearInterval(fastTimer);
         clearInterval(slowTimer);
+        clearInterval(macTimer);
 
         fastTimer = null;
         slowTimer = null;
+        macTimer = null;
     }
 
     function getOnus() {
@@ -282,6 +352,23 @@ function createPoller(session, profile, scope = 'OLT-POLLER') {
         return [...rows.values()].sort((a, b) =>
             a.index.localeCompare(b.index, undefined, { numeric: true })
         );
+    }
+
+    function getMacs() {
+
+        const flat = [];
+
+        for (const [onuIndex, entries] of macs.entries()) {
+            for (const entry of entries) {
+                flat.push({
+                    onuIndex,
+                    mac: entry.mac,
+                    vlan: entry.vlan
+                });
+            }
+        }
+
+        return flat;
     }
 
     function getHealth() {
@@ -296,10 +383,12 @@ function createPoller(session, profile, scope = 'OLT-POLLER') {
         start,
         stop,
         getOnus,
+        getMacs,
         getHealth,
 
         forceFastTick: safeFastTick,
-        forceSlowTick: safeSlowTick
+        forceSlowTick: safeSlowTick,
+        forceMacTick: safeMacTick
     };
 }
 

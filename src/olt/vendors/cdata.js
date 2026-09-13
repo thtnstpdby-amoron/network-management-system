@@ -1,13 +1,40 @@
-const PON_CODES = {
-    18: 1,
-    22: 2,
-    26: 3,
-    30: 4,
-    34: 5,
-    39: 6,
-    43: 7,
-    47: 8
-};
+const MAC_TABLE_BASE = '1.3.6.1.4.1.17409.2.3.2.4.2.1.4.6';
+
+function decodeMacBinding(vb) {
+    if (typeof vb.oid !== 'string' || !vb.oid.startsWith(MAC_TABLE_BASE + '.')) {
+        return null;
+    }
+
+    const suffix = vb.oid.substring(MAC_TABLE_BASE.length + 1);
+    const parts = suffix.split('.');
+
+    if (parts.length !== 7) {
+        return null;
+    }
+
+    const octets = parts.slice(0, 6).map(Number);
+    const vlan = Number(parts[6]);
+
+    if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+        return null;
+    }
+
+    if (!Number.isInteger(vlan)) {
+        return null;
+    }
+
+    const onuIndex = String(vb.value);
+
+    if (!onuIndex || onuIndex === 'undefined') {
+        return null;
+    }
+
+    const mac = octets
+        .map((n) => n.toString(16).toUpperCase().padStart(2, '0'))
+        .join(':');
+
+    return { onuIndex, mac, vlan };
+}
 
 module.exports = {
 
@@ -46,8 +73,14 @@ module.exports = {
                 VOLTAGE: '7',
                 TEMPERATURE: '8'
             }
+        },
+
+        MAC_TABLE: {
+            BASE: MAC_TABLE_BASE
         }
     },
+
+    decodeMacBinding,
 
     ONU_STATUS: {
         0: 'offline',
@@ -57,9 +90,11 @@ module.exports = {
     },
 
     getPonId(index) {
-        const code = Number(String(index).substring(2, 4));
+        return ((Number(index) >> 12) & 0xFF) - 127;
+    },
 
-        return PON_CODES[code] ?? null;
+    getOnuId(index) {
+        return Number(index) & 0xFFF;
     },
 
     getDisplaySerial(vendor, serial) {

@@ -44,6 +44,10 @@ module.exports = {
         return Math.floor((Number(index) - 16777473) / 256) + 1;
     },
 
+    getOnuId(index) {
+        return ((Number(index) - 16777473) % 256) + 1;
+    },
+
     getDisplaySerial(vendor, serial) {
         if (!vendor || !serial) return null;
         return vendor + serial.slice(-8);

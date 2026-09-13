@@ -32,6 +32,9 @@ function queueOnuMetrics(oltId, onus) {
             rx_power_dbm: onu.rxPowerDbm,
             distance_meters: onu.distanceMeters,
 
+            pon_id: onu.ponId ?? null,
+            onu_number: onu.onuId ?? null,
+
             name: onu.name ?? null,
             vendor: onu.vendor ?? null,
             display_serial: onu.displaySerial ?? null,
@@ -65,6 +68,8 @@ const COLUMNS = [
     'status',
     'rx_power_dbm',
     'distance_meters',
+    'pon_id',
+    'onu_number',
     'name',
     'vendor',
     'display_serial',
