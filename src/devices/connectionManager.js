@@ -1,5 +1,6 @@
 const parser = require('../utils/parser.js');
 const { queueRouterMetrics } = require('../services/dbBatchWriter.js');
+const { queuePppoeSessions } = require('./routerPppoeWriter.js');
 const logger = require('../utils/logger.js');
 const { logActivity } = require('../services/activityLogger.js');
 const notificationService = require('../services/notificationService.js');
@@ -387,6 +388,11 @@ module.exports = function(activeConnections, broadcastState, wss) {
             } else if (result.tag === 'ppp-active') {
                 sessionMonitor.check(
                     router,
+                    tempPppActive
+                );
+
+                queuePppoeSessions(
+                    router.id,
                     tempPppActive
                 );
 

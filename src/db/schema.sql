@@ -279,6 +279,10 @@ ALTER TABLE onus
 ALTER TABLE onus
     ADD COLUMN IF NOT EXISTS pppoe_username TEXT;
 
+ALTER TABLE onus ADD COLUMN IF NOT EXISTS mac_source TEXT;
+ALTER TABLE onus ADD COLUMN IF NOT EXISTS mac_confidence TEXT;
+ALTER TABLE onus ADD COLUMN IF NOT EXISTS mac_updated_at TIMESTAMPTZ;
+
 
 ALTER TABLE olt_onu_metrics ADD COLUMN IF NOT EXISTS name TEXT;
 ALTER TABLE olt_onu_metrics ADD COLUMN IF NOT EXISTS vendor TEXT;
@@ -300,6 +304,26 @@ ALTER TABLE olt_onu_metrics ADD COLUMN IF NOT EXISTS onu_number INTEGER;
 
 CREATE INDEX IF NOT EXISTS idx_olt_onu_metrics_pon
     ON olt_onu_metrics (olt_id, pon_id, onu_number);
+
+
+CREATE TABLE IF NOT EXISTS pppoe_sessions (
+    id BIGSERIAL PRIMARY KEY,
+    router_id TEXT NOT NULL,
+    username TEXT,
+    mac TEXT,
+    ip_address TEXT,
+    uptime TEXT,
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_pppoe_sessions_router_recorded
+    ON pppoe_sessions (router_id, recorded_at);
+
+CREATE INDEX IF NOT EXISTS idx_pppoe_sessions_mac
+    ON pppoe_sessions (mac);
+
+CREATE INDEX IF NOT EXISTS idx_pppoe_sessions_username
+    ON pppoe_sessions (router_id, username, recorded_at);
 
 CREATE INDEX IF NOT EXISTS idx_olt_onu_metrics_mac
     ON olt_onu_metrics (mac);

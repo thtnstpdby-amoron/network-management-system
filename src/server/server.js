@@ -20,6 +20,7 @@ const areasRoutes = require('./routes/areas.js');
 const topologyRoutes = require('./routes/topology.js');
 const setupRoutes = require('./routes/setup.js');
 require('../services/dataRetention.js');
+require('../services/onuMatchingService.js');
 
 const activeConnections = {};
 const activeOltConnections = {};
