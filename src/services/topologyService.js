@@ -9,6 +9,42 @@ async function listAreas(oltId) {
     return result.rows;
 }
 
+async function listLinkedRouterIds(oltId) {
+    const result = await pool.query(
+        `SELECT router_id FROM olt_router_links WHERE olt_id = $1 ORDER BY router_id`,
+        [oltId]
+    );
+    return result.rows.map(row => row.router_id);
+}
+
+async function setLinkedRouterIds(oltId, routerIds) {
+    const uniqueIds = [...new Set((routerIds || []).map(String).filter(Boolean))];
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        await client.query(`DELETE FROM olt_router_links WHERE olt_id = $1`, [oltId]);
+        if (uniqueIds.length) {
+            await client.query(
+                `INSERT INTO olt_router_links (olt_id, router_id)
+                 SELECT $1, router_id FROM unnest($2::text[]) AS router_id`,
+                [oltId, uniqueIds]
+            );
+        }
+        await client.query('COMMIT');
+        return uniqueIds;
+    } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+    } finally {
+        client.release();
+    }
+}
+
+async function deleteRouterLinks({ oltId = null, routerId = null } = {}) {
+    if (oltId) await pool.query(`DELETE FROM olt_router_links WHERE olt_id = $1`, [oltId]);
+    if (routerId) await pool.query(`DELETE FROM olt_router_links WHERE router_id = $1`, [routerId]);
+}
+
 async function getArea(id) {
     const result = await pool.query(
         `SELECT * FROM olt_areas WHERE id = $1`,
@@ -283,6 +319,7 @@ async function deleteTopologyForOlt(oltId) {
         await client.query('BEGIN');
         await client.query(`DELETE FROM onus WHERE olt_id = $1`, [oltId]);
         await client.query(`DELETE FROM olt_areas WHERE olt_id = $1`, [oltId]);
+        await client.query(`DELETE FROM olt_router_links WHERE olt_id = $1`, [oltId]);
         await client.query('COMMIT');
     } catch (err) {
         await client.query('ROLLBACK');
@@ -293,6 +330,9 @@ async function deleteTopologyForOlt(oltId) {
 }
 
 module.exports = {
+    listLinkedRouterIds,
+    setLinkedRouterIds,
+    deleteRouterLinks,
     listAreas,
     getArea,
     createArea,

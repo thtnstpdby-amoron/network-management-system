@@ -97,6 +97,32 @@ async function fetchArpCandidates() {
         .filter(t => t.mac);
 }
 
+async function fetchAllowedRoutersByOlt() {
+    const result = await pool.query(`SELECT olt_id, router_id FROM olt_router_links`);
+    const allowed = new Map();
+    result.rows.forEach(({ olt_id, router_id }) => {
+        if (!allowed.has(olt_id)) allowed.set(olt_id, new Set());
+        allowed.get(olt_id).add(router_id);
+    });
+    return allowed;
+}
+
+function runMatchesForLinkedOlts(onuCandidates, targetCandidates, allowedRoutersByOlt, targetKeyFn) {
+    const byOlt = new Map();
+    onuCandidates.forEach(onu => {
+        if (!byOlt.has(onu.oltId)) byOlt.set(onu.oltId, []);
+        byOlt.get(onu.oltId).push(onu);
+    });
+
+    const matches = [];
+    for (const [oltId, onus] of byOlt.entries()) {
+        const allowed = allowedRoutersByOlt.get(oltId);
+        if (!allowed || allowed.size === 0) continue;
+        matches.push(...runAllTiers(onus, targetCandidates.filter(target => allowed.has(target.routerId)), targetKeyFn));
+    }
+    return matches;
+}
+
 function runExactPass(onuPool, targetPool, targetKeyFn) {
     const onuByMac = new Map();
     const targetByMac = new Map();
@@ -269,12 +295,13 @@ async function applyArpMatches(matches) {
 
 async function runMatching() {
     const onuCandidates = await fetchOnuCandidates();
+    const allowedRoutersByOlt = await fetchAllowedRoutersByOlt();
 
     const pppoeCandidates = await fetchPppoeCandidates();
-    const pppoeMatches = runAllTiers(onuCandidates, pppoeCandidates, t => keyOf(t.routerId, t.username));
+    const pppoeMatches = runMatchesForLinkedOlts(onuCandidates, pppoeCandidates, allowedRoutersByOlt, t => keyOf(t.routerId, t.username));
 
     const arpCandidates = await fetchArpCandidates();
-    const arpMatches = runAllTiers(onuCandidates, arpCandidates, t => keyOf(t.routerId, t.ip));
+    const arpMatches = runMatchesForLinkedOlts(onuCandidates, arpCandidates, allowedRoutersByOlt, t => keyOf(t.routerId, t.ip));
 
     if (pppoeMatches.length > 0) {
         const { applied, skipped } = await applyPppoeMatches(pppoeMatches);

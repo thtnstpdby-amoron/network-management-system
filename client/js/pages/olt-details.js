@@ -317,6 +317,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                         ${canManage ?  '<button id="btn-filter-mode-pon" class="btn text-small">PON</button>' : ''}
                         <button id="btn-filter-mode-area" class="btn text-small">AREA</button>
                         ${canManagePppoe ? '<button id="btn-filter-mode-pppoe" class="btn text-small">PPPoE</button>' : ''}
+                        ${canManagePppoe ? '<button id="btn-manage-olt-routers" class="btn text-small">Routers</button>' : ''}
                         ${canManage ?  '<button id="btn-open-topology" class="btn text-small">Topology</button>' : ''}
                     </div>
                 </div>
@@ -350,6 +351,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                                 <tr>
                                     ${canManage ? '<th class="td-select"><input type="checkbox" id="onu-select-all"></th>' : ''}
                                     <th>PON</th>
+                                    <th>ONU ID</th>
                                     <th>ONU</th>
                                     <th>Status</th>
                                     <th>RX</th>
@@ -402,6 +404,48 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
             store.getPppoe(router.id);
             store.getPppActive(router.id);
         });
+    }
+
+    async function openLinkedRoutersWindow() {
+        const win = createWindow({ title: 'Routers used for automatic matching', extraClass: 'win-form', width: 460 });
+        win.body.innerHTML = '<div class="text-muted">Loading routers…</div>';
+        try {
+            const [{ routerIds }, routers] = await Promise.all([
+                request(`/api/topology/olts/${encodeURIComponent(oltId)}/routers`),
+                Promise.resolve(store.routers || []),
+            ]);
+            const selected = new Set(routerIds);
+            win.body.innerHTML = `
+                <div class="flex-col" style="gap:12px; padding:8px;">
+                    <p class="text-small text-muted">Only selected routers can automatically match this OLT’s ONUs with PPPoE and ARP data. With none selected, automatic matching is disabled.</p>
+                    <div class="flex-col linked-router-options" style="gap:8px;"></div>
+                    <div class="auth-error linked-router-error" role="alert"></div>
+                    <div class="flex-row justify-end" style="gap:8px;"><button class="btn btn-muted linked-router-cancel">Cancel</button><button class="btn btn-primary linked-router-save">Save routers</button></div>
+                </div>`;
+            const list = win.body.querySelector('.linked-router-options');
+            if (!routers.length) list.textContent = 'No routers are available in your assigned areas.';
+            routers.forEach(router => {
+                const label = document.createElement('label');
+                label.className = 'text-small';
+                const input = document.createElement('input');
+                input.type = 'checkbox'; input.value = router.id; input.checked = selected.has(router.id);
+                label.append(input, ` ${router.name} (${router.ip})`);
+                list.appendChild(label);
+            });
+            win.body.querySelector('.linked-router-cancel').addEventListener('click', win.close);
+            win.body.querySelector('.linked-router-save').addEventListener('click', async () => {
+                const error = win.body.querySelector('.linked-router-error');
+                const next = [...list.querySelectorAll('input:checked')].map(input => input.value);
+                try {
+                    await request(`/api/topology/olts/${encodeURIComponent(oltId)}/routers`, {
+                        method: 'PUT', body: JSON.stringify({ routerIds: next }),
+                    });
+                    win.close();
+                } catch (err) { error.textContent = err.message; }
+            });
+        } catch (err) {
+            win.body.textContent = err.message;
+        }
     }
 
     function openSubscriberAssignment(onu) {
@@ -540,13 +584,14 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
 
     const table = createDataTable({
         tbody: document.getElementById('onu-table-body'),
-        columns: canManage ? 10 : 9,
+        columns: canManage ? 11 : 10,
         emptyMessage: 'No ONUs detected yet -- the OLT may still be completing its first poll.',
         getId: (onu) => onu.index,
 
         buildRow: () => `
             ${canManage ? '<td class="td-select"><input type="checkbox" class="row-select-checkbox"></td>' : ''}
             <td class="td-pon"></td>
+            <td class="td-onu-id"></td>
             <td class="td-name"><span class="text-truncate"></span></td>
             <td class="td-status"></td>
             <td class="td-rx"></td>
@@ -617,6 +662,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
             odpEl.title = onu.odpName ?? '';
 
             tr.querySelector('.td-pon').textContent = onu.ponId ?? '-';
+            tr.querySelector('.td-onu-id').textContent = onu.onuId ?? '-';
             tr.querySelector('.td-serial').textContent = onu.displaySerial ?? '-';
             tr.querySelector('.td-status').innerHTML = `<span style="color:${getStatusColor(onu.status === 'online' ? 'connected' : 'disconnected')}">${onu.status}</span>`;
             tr.querySelector('.td-rx').innerHTML = onu.rxPowerDbm != null
@@ -938,6 +984,8 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         saveViewState();
         safeRender();
     });
+
+    document.getElementById('btn-manage-olt-routers')?.addEventListener('click', openLinkedRoutersWindow);
 
     document.getElementById('pppoe-unassigned-only')?.addEventListener('change', () => safeRender());
 

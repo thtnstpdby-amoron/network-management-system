@@ -289,6 +289,8 @@ function processOnuTables(
 
             ponId: profile.getPonId(index),
 
+            onuId: profile.getOnuId ? profile.getOnuId(index) : null,
+
             index,
 
             ...(identity[index] || {}),

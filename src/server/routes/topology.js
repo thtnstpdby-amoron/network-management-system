@@ -56,6 +56,47 @@ function loadOlt(oltId, req, res) {
     return olt;
 }
 
+router.get('/olts/:oltId/routers', requireApiAuth, requireAdminPrivileges, async (req, res) => {
+    const olt = loadOlt(req.params.oltId, req, res);
+    if (!olt) return;
+    try {
+        const routerIds = await topologyService.listLinkedRouterIds(olt.id);
+        res.json({ routerIds });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Failed to load linked routers.' });
+    }
+});
+
+router.put('/olts/:oltId/routers', requireApiAuth, requireAdminPrivileges, async (req, res) => {
+    const olt = loadOlt(req.params.oltId, req, res);
+    if (!olt) return;
+    const routerIds = Array.isArray(req.body?.routerIds) ? [...new Set(req.body.routerIds.map(String))] : null;
+    if (!routerIds) return res.status(400).json({ error: 'routerIds must be an array.' });
+
+    for (const routerId of routerIds) {
+        const target = deviceStore.findRouter(routerId);
+        if (!target) return res.status(404).json({ error: `Router ${routerId} was not found.` });
+        if (!canSeeDevice(req.session, 'router', target.area)) {
+            return res.status(403).json({ error: 'You do not have access to one of the selected routers.' });
+        }
+    }
+
+    try {
+        const linkedRouterIds = await topologyService.setLinkedRouterIds(olt.id, routerIds);
+        await logActivity({
+            category: 'TOPOLOGY', action: 'SET_OLT_ROUTERS', status: 'SUCCESS',
+            actorId: req.session.id, actorUsername: req.session.username, actorRole: req.session.role,
+            targetType: 'olt', targetId: olt.id,
+            detail: { oltId: olt.id, oltName: olt.name, routerIds: linkedRouterIds },
+        });
+        res.json({ routerIds: linkedRouterIds });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Failed to save linked routers.' });
+    }
+});
+
 router.get('/olts/:oltId/areas', requireApiAuth, async (req, res) => {
     if (!loadOlt(req.params.oltId, req, res)) return;
     try {

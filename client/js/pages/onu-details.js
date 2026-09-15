@@ -157,6 +157,10 @@ export function renderOnuDetailsPage({
                                         <td id="onu-pon"></td>
                                     </tr>
                                     <tr>
+                                        <th>ONU ID</th>
+                                        <td id="onu-id"></td>
+                                    </tr>
+                                    <tr>
                                         <th>Area</th>
                                         <td id="onu-area"></td>
                                     </tr>
@@ -302,6 +306,9 @@ export function renderOnuDetailsPage({
 
         document.getElementById('onu-pon').textContent =
             onu.ponId ?? '-';
+
+        document.getElementById('onu-id').textContent =
+            onu.onuId ?? '-';
 
         document.getElementById('onu-area').textContent =
             onu.areaName ?? 'Unassigned';

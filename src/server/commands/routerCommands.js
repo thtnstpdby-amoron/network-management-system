@@ -1,13 +1,15 @@
 const { sendToClient } = require('../broadcast.js');
+const topologyService = require('../../services/topologyService.js');
 
 async function handleAddRouter(cmd, ctx) {
     const newRouter = await ctx.deviceStore.addRouter(cmd.data);
     ctx.connectToRouter(newRouter);
 }
 
-function handleDeleteRouter(cmd, ctx) {
+async function handleDeleteRouter(cmd, ctx) {
     ctx.deviceStore.deleteRouter(cmd.id);
     ctx.disconnectRouter(cmd.id);
+    await topologyService.deleteRouterLinks({ routerId: cmd.id });
 }
 
 async function handleEditRouter(cmd, ctx) {
