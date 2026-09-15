@@ -272,9 +272,6 @@ CREATE INDEX IF NOT EXISTS idx_onus_olt_id
 CREATE INDEX IF NOT EXISTS idx_onus_odp_id
     ON onus (odp_id);
 
--- Device inventories live in JSON files, so these are logical IDs rather
--- than foreign keys. An empty set deliberately disables automatic matching
--- for that OLT until an administrator selects its upstream router(s).
 CREATE TABLE IF NOT EXISTS olt_router_links (
     olt_id TEXT NOT NULL,
     router_id TEXT NOT NULL,

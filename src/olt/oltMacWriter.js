@@ -27,19 +27,51 @@ function queueOnuMacs(oltId, entries) {
 
     if (macBuffer.length > MAX_BUFFER_SIZE) {
         const dropped = macBuffer.length - MAX_BUFFER_SIZE;
-        logger.error('OLT-DB', `MAC buffer exceeded ${MAX_BUFFER_SIZE}, dropping oldest ${dropped} rows.`);
+        logger.error(
+            'OLT-DB',
+            `MAC buffer exceeded ${MAX_BUFFER_SIZE}, dropping oldest ${dropped} rows.`
+        );
         macBuffer = macBuffer.slice(dropped);
     }
 }
 
-const COLUMNS = ['olt_id', 'onu_index', 'mac', 'vlan', 'recorded_at'];
+const COLUMNS = [
+    'olt_id',
+    'onu_index',
+    'mac',
+    'vlan',
+    'recorded_at'
+];
+
+function deduplicateRows(rows) {
+    const unique = new Map();
+
+    for (const row of rows) {
+        const key = [
+            row.olt_id,
+            row.onu_index,
+            row.mac,
+            row.vlan
+        ].join('\x1f');
+
+        unique.set(key, row);
+    }
+
+    return Array.from(unique.values());
+}
 
 function buildUpsert(rows) {
     const values = [];
+
     const placeholders = rows.map((m, i) => {
         const base = i * COLUMNS.length;
+
         COLUMNS.forEach(col => values.push(m[col]));
-        const params = COLUMNS.map((_, j) => `$${base + j + 1}`).join(', ');
+
+        const params = COLUMNS
+            .map((_, j) => `$${base + j + 1}`)
+            .join(', ');
+
         return `(${params})`;
     }).join(', ');
 
@@ -60,28 +92,49 @@ async function insertOneByOne(rows) {
 
     for (const row of rows) {
         const { text, values } = buildUpsert([row]);
+
         try {
             await pool.query(text, values);
             succeeded++;
         } catch (err) {
             failed++;
-            logger.error('OLT-DB', `MAC row rejected (olt_id=${row.olt_id}, onu_index=${row.onu_index}, mac=${row.mac}): ${err.message}`);
+
+            logger.error(
+                'OLT-DB',
+                `MAC row rejected (olt_id=${row.olt_id}, onu_index=${row.onu_index}, mac=${row.mac}): ${err.message}`
+            );
         }
     }
 
-    logger.warn('OLT-DB', `MAC per-row fallback finished: ${succeeded} upserted, ${failed} rejected.`);
+    logger.warn(
+        'OLT-DB',
+        `MAC per-row fallback finished: ${succeeded} upserted, ${failed} rejected.`
+    );
 }
 
 async function flushOnuMacs(batch) {
     if (batch.length === 0) return;
 
-    const { text, values } = buildUpsert(batch);
+    const uniqueBatch = deduplicateRows(batch);
+
+    if (uniqueBatch.length < batch.length) {
+        logger.warn(
+            'OLT-DB',
+            `MAC batch deduplicated: ${batch.length} rows -> ${uniqueBatch.length} unique rows.`
+        );
+    }
+
+    const { text, values } = buildUpsert(uniqueBatch);
 
     try {
         await pool.query(text, values);
     } catch (err) {
-        logger.error('OLT-DB', `MAC batch upsert failed (${batch.length} rows): ${err.message}. Falling back to per-row.`);
-        await insertOneByOne(batch);
+        logger.error(
+            'OLT-DB',
+            `MAC batch upsert failed (${uniqueBatch.length} rows): ${err.message}. Falling back to per-row.`
+        );
+
+        await insertOneByOne(uniqueBatch);
     }
 }
 
