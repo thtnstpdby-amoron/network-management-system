@@ -368,12 +368,15 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                 </div>
 
                 <div id="onu-pppoe-table-wrap" class="table-container w-fill" style="display:none;">
-                    <div class="flex-row" style="padding:10px; gap:8px; align-items:center;">
-                        <label class="text-small"><input id="pppoe-unassigned-only" type="checkbox" checked> Unassigned to both PPPoE and ARP</label>
-                    </div>
+                    <h4 class="text-base text-mono" style="padding:12px 10px 4px;">Unassigned ONUs</h4>
                     <table class="data-table">
                         <thead><tr><th>ONU</th><th>ONU MAC</th><th>PPPoE Client</th><th>ARP IP</th><th>Match</th><th>Action</th></tr></thead>
-                        <tbody id="onu-pppoe-table-body"></tbody>
+                        <tbody id="onu-pppoe-unassigned-table-body"></tbody>
+                    </table>
+                    <h4 class="text-base text-mono" style="padding:20px 10px 4px;">Assigned PPPoE / ARP</h4>
+                    <table class="data-table">
+                        <thead><tr><th>ONU</th><th>ONU MAC</th><th>PPPoE Client</th><th>ARP IP</th><th>Match</th><th>Action</th></tr></thead>
+                        <tbody id="onu-pppoe-assigned-table-body"></tbody>
                     </table>
                 </div>
             </div>
@@ -494,13 +497,24 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
     }
 
     function renderPppoeTable(allOnus) {
-        const body = document.getElementById('onu-pppoe-table-body');
-        const unassignedOnly = document.getElementById('pppoe-unassigned-only')?.checked;
-        const onus = unassignedOnly ? allOnus.filter(o => !o.pppoeUsername && !o.arpIp) : allOnus;
+        renderSubscriberRows(
+            document.getElementById('onu-pppoe-unassigned-table-body'),
+            allOnus.filter(o => !o.pppoeUsername && !o.arpIp),
+            'Every detected ONU has a PPPoE or ARP assignment.'
+        );
+        renderSubscriberRows(
+            document.getElementById('onu-pppoe-assigned-table-body'),
+            allOnus.filter(o => o.pppoeUsername || o.arpIp),
+            'No PPPoE or ARP assignments yet.'
+        );
+    }
+
+    function renderSubscriberRows(body, onus, emptyMessage) {
+        if (!body) return;
         body.replaceChildren();
         if (!onus.length) {
             const row = document.createElement('tr');
-            row.innerHTML = '<td colspan="6" class="text-muted">No ONUs match this subscriber-assignment filter.</td>';
+            row.innerHTML = `<td colspan="6" class="text-muted">${emptyMessage}</td>`;
             body.appendChild(row);
             return;
         }
@@ -987,7 +1001,6 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
 
     document.getElementById('btn-manage-olt-routers')?.addEventListener('click', openLinkedRoutersWindow);
 
-    document.getElementById('pppoe-unassigned-only')?.addEventListener('change', () => safeRender());
 
     const topologyBtn = document.getElementById('btn-open-topology');
 

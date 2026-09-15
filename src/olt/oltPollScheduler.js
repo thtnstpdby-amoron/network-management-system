@@ -348,8 +348,14 @@ function createPoller(session, profile, scope = 'OLT-POLLER') {
     }
 
     function getOnus() {
-
-        return [...rows.values()].sort((a, b) =>
+        return [...rows.values()].map(onu => {
+            const entries = macs.get(onu.index) || [];
+            // C-Data exposes learned MAC bindings in a separate table. Keep
+            // the first deterministic binding in the same `mac` field used
+            // by HSGQ, while all bindings remain available to the DB writer.
+            const primary = [...entries].sort((a, b) => a.mac.localeCompare(b.mac) || a.vlan - b.vlan)[0];
+            return primary ? { ...onu, mac: primary.mac } : onu;
+        }).sort((a, b) =>
             a.index.localeCompare(b.index, undefined, { numeric: true })
         );
     }

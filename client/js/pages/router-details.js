@@ -3,6 +3,7 @@ import { formatBytes, getStatusColor } from '../utils/formatters.js';
 import { mountTimeSeriesChart, updateTimeSeriesChart } from '../components/charts.js';
 import { renderInterfaceCards } from '../components/cards.js';
 import { openPingWindow } from '../components/pingTool.js';
+import { createWindow } from '../components/windows.js';
 
 export function renderRouterDetailsPage({ appView, routerId }) {
     if (!routerId) {
@@ -40,20 +41,11 @@ export function renderRouterDetailsPage({ appView, routerId }) {
                         <button id="btn-nav-ping" class="btn btn-muted text-small">Ping Tool</button>
                         <button id="btn-nav-ip" class="btn btn-muted text-small">Manage IPs</button>
                         <button id="btn-nav-pppoe" class="btn btn-primary text-small">Manage PPPoE</button>
+                        <button id="btn-nav-arp" class="btn btn-muted text-small">ARP Table</button>
                     </div>
                 </div>
 
                 <div id="interface-root" class="flex-resp w-fill" style="gap: var(--space-md);"></div>
-            </div>
-
-            <div class="wrapper flex-col w-fill">
-                <h4 class="text-base text-mono text-shadow">ARP Table</h4>
-                <div class="table-container w-fill">
-                    <table class="data-table">
-                        <thead><tr><th>IP Address</th><th>MAC Address</th><th>Interface</th><th>Type</th><th>Complete</th></tr></thead>
-                        <tbody id="arp-table-body"></tbody>
-                    </table>
-                </div>
             </div>
         </div>
     `;
@@ -74,14 +66,26 @@ export function renderRouterDetailsPage({ appView, routerId }) {
         openPingWindow({ mode: 'router', routerId });
     });
 
+    document.getElementById('btn-nav-arp').addEventListener('click', () => {
+        let render;
+        const win = createWindow({
+            title: 'ARP Table', width: 760, height: 520, resizable: true,
+            onClose: () => store.unsubscribe(render),
+        });
+        win.body.innerHTML = `<div class="table-container w-fill"><table class="data-table"><thead><tr><th>IP Address</th><th>MAC Address</th><th>Interface</th><th>Type</th><th>Complete</th></tr></thead><tbody></tbody></table></div>`;
+        const body = win.body.querySelector('tbody');
+        render = () => renderArp(store.arpList[routerId] || [], body);
+        store.subscribe(render);
+        render();
+    });
+
     store.init();
     mountTimeSeriesChart(routerId);
     store.getRouterDetail(routerId);
 
     let requestedHistory = false;
 
-    function renderArp(entries = []) {
-        const body = document.getElementById('arp-table-body');
+    function renderArp(entries = [], body) {
         if (!body) return;
         body.replaceChildren();
         if (entries.length === 0) {
@@ -146,7 +150,6 @@ export function renderRouterDetailsPage({ appView, routerId }) {
             const interfaceContainer = document.getElementById('interface-root');
             renderInterfaceCards(interfaceContainer, interfaces, routerId);
         }
-        renderArp(store.arpList[routerId] || []);
     };
 
     store.subscribe(handleStoreUpdate);
