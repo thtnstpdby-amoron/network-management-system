@@ -1,6 +1,7 @@
 const parser = require('../utils/parser.js');
 const { queueRouterMetrics } = require('../services/dbBatchWriter.js');
 const { queuePppoeSessions } = require('./routerPppoeWriter.js');
+const { queueArpEntries } = require('./routerArpWriter.js');
 const logger = require('../utils/logger.js');
 const { logActivity } = require('../services/activityLogger.js');
 const notificationService = require('../services/notificationService.js');
@@ -173,6 +174,7 @@ module.exports = function(activeConnections, broadcastState, wss) {
         let tempIps = [];
         let tempPppoe = [];
         let tempPppActive = [];
+        let tempArp = [];
         let tempPppProfiles = [];
         let isLoggedIn = false;
 
@@ -233,6 +235,7 @@ module.exports = function(activeConnections, broadcastState, wss) {
 
                 tempInterfaces = [];
                 tempPppActive = [];
+                tempArp = [];
 
                 client.write(
                     parser.buildCommandPayload([
@@ -254,6 +257,14 @@ module.exports = function(activeConnections, broadcastState, wss) {
                         '/ppp/active/print',
                         '=.proplist=.id,name,uptime,caller-id,address',
                         '.tag=ppp-active'
+                    ])
+                );
+
+                client.write(
+                    parser.buildCommandPayload([
+                        '/ip/arp/print',
+                        '=.proplist=.id,address,mac-address,interface,dynamic,complete',
+                        '.tag=arp'
                     ])
                 );
             }, POLL_INTERVAL_MS);
@@ -325,6 +336,10 @@ module.exports = function(activeConnections, broadcastState, wss) {
 
                 case 'ppp-active':
                     tempPppActive.push(result.data);
+                    break;
+
+                case 'arp':
+                    tempArp.push(result.data);
                     break;
 
                 case 'ppp-profiles':
@@ -403,6 +418,20 @@ module.exports = function(activeConnections, broadcastState, wss) {
                 });
 
                 tempPppActive = [];
+
+            } else if (result.tag === 'arp') {
+                queueArpEntries(
+                    router.id,
+                    tempArp
+                );
+
+                broadcastToAll(wss, {
+                    type: 'arp-list',
+                    routerId: router.id,
+                    data: tempArp
+                });
+
+                tempArp = [];
 
             } else if (result.tag === 'ppp-profiles') {
                 broadcastToAll(wss, {

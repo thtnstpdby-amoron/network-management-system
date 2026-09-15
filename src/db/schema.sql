@@ -279,9 +279,27 @@ ALTER TABLE onus
 ALTER TABLE onus
     ADD COLUMN IF NOT EXISTS pppoe_username TEXT;
 
-ALTER TABLE onus ADD COLUMN IF NOT EXISTS mac_source TEXT;
-ALTER TABLE onus ADD COLUMN IF NOT EXISTS mac_confidence TEXT;
-ALTER TABLE onus ADD COLUMN IF NOT EXISTS mac_updated_at TIMESTAMPTZ;
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'onus' AND column_name = 'mac_source'
+    ) THEN
+        ALTER TABLE onus RENAME COLUMN mac_source TO pppoe_mac_source;
+        ALTER TABLE onus RENAME COLUMN mac_confidence TO pppoe_mac_confidence;
+        ALTER TABLE onus RENAME COLUMN mac_updated_at TO pppoe_mac_updated_at;
+    END IF;
+END $$;
+
+ALTER TABLE onus ADD COLUMN IF NOT EXISTS pppoe_mac_source TEXT;
+ALTER TABLE onus ADD COLUMN IF NOT EXISTS pppoe_mac_confidence TEXT;
+ALTER TABLE onus ADD COLUMN IF NOT EXISTS pppoe_mac_updated_at TIMESTAMPTZ;
+
+ALTER TABLE onus ADD COLUMN IF NOT EXISTS arp_router_id TEXT;
+ALTER TABLE onus ADD COLUMN IF NOT EXISTS arp_ip TEXT;
+ALTER TABLE onus ADD COLUMN IF NOT EXISTS arp_mac_source TEXT;
+ALTER TABLE onus ADD COLUMN IF NOT EXISTS arp_mac_confidence TEXT;
+ALTER TABLE onus ADD COLUMN IF NOT EXISTS arp_updated_at TIMESTAMPTZ;
 
 
 ALTER TABLE olt_onu_metrics ADD COLUMN IF NOT EXISTS name TEXT;
@@ -324,6 +342,27 @@ CREATE INDEX IF NOT EXISTS idx_pppoe_sessions_mac
 
 CREATE INDEX IF NOT EXISTS idx_pppoe_sessions_username
     ON pppoe_sessions (router_id, username, recorded_at);
+
+
+CREATE TABLE IF NOT EXISTS arp_entries (
+    id BIGSERIAL PRIMARY KEY,
+    router_id TEXT NOT NULL,
+    ip_address TEXT,
+    mac TEXT,
+    interface_name TEXT,
+    is_dynamic BOOLEAN,
+    is_complete BOOLEAN,
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_arp_entries_router_recorded
+    ON arp_entries (router_id, recorded_at);
+
+CREATE INDEX IF NOT EXISTS idx_arp_entries_mac
+    ON arp_entries (mac);
+
+CREATE INDEX IF NOT EXISTS idx_arp_entries_static
+    ON arp_entries (router_id, mac) WHERE is_dynamic = FALSE;
 
 CREATE INDEX IF NOT EXISTS idx_olt_onu_metrics_mac
     ON olt_onu_metrics (mac);
