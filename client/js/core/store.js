@@ -16,6 +16,7 @@ export const store = {
     pppoeList: {},
     pppProfiles: {},
     pppActive: {},
+    arpList: {},
 
     routerDetails: {},
     oltDetails: {},
@@ -138,6 +139,9 @@ export const store = {
             this.notify();
         } else if (payload.type === 'ppp-active') {
             this.pppActive[payload.routerId] = payload.data;
+            this.notify();
+        } else if (payload.type === 'arp-list') {
+            this.arpList[payload.routerId] = payload.data;
             this.notify();
         } else if (payload.type === 'notification-list') {
             this.notifications = payload.data || [];

@@ -383,18 +383,21 @@ router.post('/olts/:oltId/onus/bulk-assign', requireApiAuth, requireTopologyEdit
     }
 });
 
-// Links (or unlinks, when routerId/username are omitted) this ONU to a
-// PPPoE secret on a router. Doesn't touch the secret itself -- use the
-// PPPoE Secrets page / API for that.
+// Links an ONU manually to a PPPoE secret or a static ARP entry. Manual
+// links are protected from the automatic MAC matching job.
 router.put('/olts/:oltId/onus/:onuIndex/pppoe', requireApiAuth, requireAdminPrivileges, async (req, res) => {
     const olt = loadOlt(req.params.oltId, req, res);
     if (!olt) return;
 
     const routerId = req.body?.routerId ? String(req.body.routerId) : null;
     const username = req.body?.username ? String(req.body.username).trim() : null;
+    const arpIp = req.body?.arpIp ? String(req.body.arpIp).trim() : null;
 
-    if (routerId && !username) {
-        return res.status(400).json({ error: 'A PPPoE username is required when linking a router.' });
+    if (username && arpIp) {
+        return res.status(400).json({ error: 'Choose either a PPPoE account or an ARP IP address.' });
+    }
+    if (routerId && !username && !arpIp) {
+        return res.status(400).json({ error: 'Choose a PPPoE username or an ARP IP address when linking a router.' });
     }
 
     if (routerId) {
@@ -406,13 +409,15 @@ router.put('/olts/:oltId/onus/:onuIndex/pppoe', requireApiAuth, requireAdminPriv
     }
 
     try {
-        const onu = await topologyService.setOnuPppoeLink(req.params.oltId, req.params.onuIndex, { routerId, username });
+        const onu = arpIp
+            ? await topologyService.setOnuArpLink(req.params.oltId, req.params.onuIndex, { routerId, ip: arpIp })
+            : await topologyService.setOnuPppoeLink(req.params.oltId, req.params.onuIndex, { routerId, username });
 
         await logActivity({
-            category: 'TOPOLOGY', action: routerId ? 'LINK_ONU_PPPOE' : 'UNLINK_ONU_PPPOE', status: 'SUCCESS',
+            category: 'TOPOLOGY', action: arpIp ? 'LINK_ONU_ARP' : (routerId ? 'LINK_ONU_PPPOE' : 'UNLINK_ONU_PPPOE'), status: 'SUCCESS',
             actorId: req.session.id, actorUsername: req.session.username, actorRole: req.session.role,
             targetType: 'onu', targetId: req.params.onuIndex,
-            detail: { oltId: req.params.oltId, oltName: olt.name, onuIndex: req.params.onuIndex, routerId, username },
+            detail: { oltId: req.params.oltId, oltName: olt.name, onuIndex: req.params.onuIndex, routerId, username, arpIp },
         });
 
         res.json({ onu });

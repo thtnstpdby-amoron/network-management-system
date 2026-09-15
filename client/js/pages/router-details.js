@@ -45,6 +45,16 @@ export function renderRouterDetailsPage({ appView, routerId }) {
 
                 <div id="interface-root" class="flex-resp w-fill" style="gap: var(--space-md);"></div>
             </div>
+
+            <div class="wrapper flex-col w-fill">
+                <h4 class="text-base text-mono text-shadow">ARP Table</h4>
+                <div class="table-container w-fill">
+                    <table class="data-table">
+                        <thead><tr><th>IP Address</th><th>MAC Address</th><th>Interface</th><th>Type</th><th>Complete</th></tr></thead>
+                        <tbody id="arp-table-body"></tbody>
+                    </table>
+                </div>
+            </div>
         </div>
     `;
 
@@ -69,6 +79,30 @@ export function renderRouterDetailsPage({ appView, routerId }) {
     store.getRouterDetail(routerId);
 
     let requestedHistory = false;
+
+    function renderArp(entries = []) {
+        const body = document.getElementById('arp-table-body');
+        if (!body) return;
+        body.replaceChildren();
+        if (entries.length === 0) {
+            const row = document.createElement('tr');
+            row.innerHTML = '<td colspan="5" class="text-muted">No ARP entries reported yet.</td>';
+            body.appendChild(row);
+            return;
+        }
+        [...entries]
+            .sort((a, b) => String(a.address || '').localeCompare(String(b.address || ''), undefined, { numeric: true }))
+            .forEach(entry => {
+                const row = document.createElement('tr');
+                [entry.address, entry['mac-address'], entry.interface, entry.dynamic === 'true' || entry.dynamic === true ? 'Dynamic' : 'Static', entry.complete === 'true' || entry.complete === true ? 'Yes' : 'No']
+                    .forEach(value => {
+                        const cell = document.createElement('td');
+                        cell.textContent = value ?? '-';
+                        row.appendChild(cell);
+                    });
+                body.appendChild(row);
+            });
+    }
 
     const handleStoreUpdate = () => {
         const router = store.routers.find(r => r.id === routerId);
@@ -112,6 +146,7 @@ export function renderRouterDetailsPage({ appView, routerId }) {
             const interfaceContainer = document.getElementById('interface-root');
             renderInterfaceCards(interfaceContainer, interfaces, routerId);
         }
+        renderArp(store.arpList[routerId] || []);
     };
 
     store.subscribe(handleStoreUpdate);

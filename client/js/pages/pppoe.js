@@ -33,6 +33,7 @@ export function renderPppoePage({ appView, routerId }) {
                                 <th>Status</th>
                                 <th>Name</th>
                                 <th>Assigned IP</th>
+                                <th>Caller ID</th>
                                 <th>Uptime</th>
                                 <th>Last Logged Out</th>
                                 <th class="align-right">Actions</th>
@@ -55,7 +56,7 @@ export function renderPppoePage({ appView, routerId }) {
 
     const table = createDataTable({
         tbody: document.getElementById('pppoe-table-body'),
-        columns: 6,
+        columns: 7,
         emptyMessage: 'No PPPoE accounts found.',
         getId: (item) => item['.id'],
         getGroupKey: (item) => item.profile || 'default',
@@ -65,6 +66,7 @@ export function renderPppoePage({ appView, routerId }) {
             <td><div class="status-indicator"></div></td>
             <td class="td-name" style="font-weight: 600;"></td>
             <td class="td-ip" style="font-family: var(--font-mono); font-size: 13px;"></td>
+            <td class="td-caller-id" style="font-family: var(--font-mono); font-size: 13px;"></td>
             <td class="td-uptime" style="font-family: var(--font-mono); font-size: 13px; color: var(--text-primary);"></td>
             <td class="td-last-out" style="color: var(--text-muted); font-size: 12px;"></td>
             <td class="table-actions" style="display: flex; gap: 4px; justify-content: flex-end;">
@@ -178,6 +180,7 @@ export function renderPppoePage({ appView, routerId }) {
             tr.querySelector('.status-indicator').style.backgroundColor = statusColor;
             tr.querySelector('.td-name').textContent = account.name || '-';
             tr.querySelector('.td-ip').textContent = account['remote-address'] || 'Dynamic';
+            tr.querySelector('.td-caller-id').textContent = isActive ? (activeConn['caller-id'] || '-') : '-';
             tr.querySelector('.td-uptime').textContent = isActive ? activeConn.uptime : '-';
             tr.querySelector('.td-last-out').textContent = lastOutDisplay;
             const toggleButton = tr.querySelector('.btn-toggle-status');

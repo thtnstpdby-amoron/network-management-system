@@ -121,6 +121,8 @@ async function listOnusForOlt(oltId) {
         SELECT
             o.id, o.olt_id, o.onu_index, o.odp_id, o.created_at, o.updated_at,
             o.pppoe_router_id, o.pppoe_username,
+            o.pppoe_mac_source, o.pppoe_mac_confidence, o.pppoe_mac_updated_at,
+            o.arp_router_id, o.arp_ip, o.arp_mac_source, o.arp_mac_confidence, o.arp_updated_at,
             d.name AS odp_name,
             d.splitter_ports AS odp_splitter_ports,
             d.area_id AS area_id,
@@ -181,13 +183,31 @@ async function bulkAssignOnusToOdp(oltId, onuIndexes, odpId) {
 async function setOnuPppoeLink(oltId, onuIndex, { routerId = null, username = null } = {}) {
     const result = await pool.query(
         `
-        INSERT INTO onus (olt_id, onu_index, pppoe_router_id, pppoe_username)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO onus (olt_id, onu_index, pppoe_router_id, pppoe_username, pppoe_mac_source, pppoe_mac_confidence, pppoe_mac_updated_at)
+        VALUES ($1, $2, $3, $4, CASE WHEN $3 IS NULL THEN NULL ELSE 'manual' END, CASE WHEN $3 IS NULL THEN NULL ELSE 'manual' END, CASE WHEN $3 IS NULL THEN NULL ELSE now() END)
         ON CONFLICT (olt_id, onu_index)
-        DO UPDATE SET pppoe_router_id = EXCLUDED.pppoe_router_id, pppoe_username = EXCLUDED.pppoe_username, updated_at = now()
+        DO UPDATE SET pppoe_router_id = EXCLUDED.pppoe_router_id, pppoe_username = EXCLUDED.pppoe_username,
+                      pppoe_mac_source = EXCLUDED.pppoe_mac_source, pppoe_mac_confidence = EXCLUDED.pppoe_mac_confidence,
+                      pppoe_mac_updated_at = EXCLUDED.pppoe_mac_updated_at, updated_at = now()
         RETURNING *
         `,
         [oltId, onuIndex, routerId, username]
+    );
+    return result.rows[0];
+}
+
+async function setOnuArpLink(oltId, onuIndex, { routerId = null, ip = null } = {}) {
+    const result = await pool.query(
+        `
+        INSERT INTO onus (olt_id, onu_index, arp_router_id, arp_ip, arp_mac_source, arp_mac_confidence, arp_updated_at)
+        VALUES ($1, $2, $3, $4, CASE WHEN $3 IS NULL THEN NULL ELSE 'manual' END, CASE WHEN $3 IS NULL THEN NULL ELSE 'manual' END, CASE WHEN $3 IS NULL THEN NULL ELSE now() END)
+        ON CONFLICT (olt_id, onu_index)
+        DO UPDATE SET arp_router_id = EXCLUDED.arp_router_id, arp_ip = EXCLUDED.arp_ip,
+                      arp_mac_source = EXCLUDED.arp_mac_source, arp_mac_confidence = EXCLUDED.arp_mac_confidence,
+                      arp_updated_at = EXCLUDED.arp_updated_at, updated_at = now()
+        RETURNING *
+        `,
+        [oltId, onuIndex, routerId, ip]
     );
     return result.rows[0];
 }
@@ -224,6 +244,14 @@ async function attachTopologyToOnus(oltId, onus) {
                 areaName: row?.area_name ?? null,
                 pppoeRouterId: row?.pppoe_router_id ?? null,
                 pppoeUsername: row?.pppoe_username ?? null,
+                pppoeMacSource: row?.pppoe_mac_source ?? null,
+                pppoeMacConfidence: row?.pppoe_mac_confidence ?? null,
+                pppoeMacUpdatedAt: row?.pppoe_mac_updated_at ?? null,
+                arpRouterId: row?.arp_router_id ?? null,
+                arpIp: row?.arp_ip ?? null,
+                arpMacSource: row?.arp_mac_source ?? null,
+                arpMacConfidence: row?.arp_mac_confidence ?? null,
+                arpUpdatedAt: row?.arp_updated_at ?? null,
             };
         });
     } catch (err) {
@@ -237,6 +265,14 @@ async function attachTopologyToOnus(oltId, onus) {
             areaName: null,
             pppoeRouterId: null,
             pppoeUsername: null,
+            pppoeMacSource: null,
+            pppoeMacConfidence: null,
+            pppoeMacUpdatedAt: null,
+            arpRouterId: null,
+            arpIp: null,
+            arpMacSource: null,
+            arpMacConfidence: null,
+            arpUpdatedAt: null,
         }));
     }
 }
@@ -275,6 +311,7 @@ module.exports = {
     bulkAssignOnusToOdp,
     attachTopologyToOnus,
     setOnuPppoeLink,
+    setOnuArpLink,
 
     deleteTopologyForOlt,
 };

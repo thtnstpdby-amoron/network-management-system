@@ -9,7 +9,7 @@ const { createDebouncer } = require('../services/disconnectDebouncer.js');
 const { openSocket } = require('./routerosClient.js');
 const { attachSentenceParser } = require('./sentenceStream.js');
 const { processInterfaces } = require('./statsProcessor.js');
-const { broadcastToAll } = require('../server/broadcast.js');
+const { canSeeDevice } = require('../utils/areaAccess.js');
 const {
     POLL_INTERVAL_MS,
     DEVICE_DISCONNECT_GRACE_MS
@@ -20,6 +20,14 @@ const routerDisconnectDebouncer =
     createDebouncer(DEVICE_DISCONNECT_GRACE_MS);
 
 const trackedRouterDisconnects = new Set();
+
+function broadcastRouterData(wss, router, payload) {
+    const message = JSON.stringify(payload);
+    wss.clients.forEach(client => {
+        if (client.readyState !== 1) return;
+        if (canSeeDevice(client.session, 'router', router.area)) client.send(message);
+    });
+}
 
 function routerKey(routerId) {
     return String(routerId);
@@ -294,7 +302,7 @@ module.exports = function(activeConnections, broadcastState, wss) {
             ) {
                 const targetIp = result.tag.substring(5);
 
-                broadcastToAll(wss, {
+                broadcastRouterData(wss, router, {
                     type: 'ping-data',
                     targetIp: targetIp,
                     data: result.data
@@ -383,7 +391,7 @@ module.exports = function(activeConnections, broadcastState, wss) {
                 applyPollResults();
 
             } else if (result.tag === 'ip') {
-                broadcastToAll(wss, {
+                broadcastRouterData(wss, router, {
                     type: 'ip-list',
                     routerId: router.id,
                     data: tempIps
@@ -392,7 +400,7 @@ module.exports = function(activeConnections, broadcastState, wss) {
                 tempIps = [];
 
             } else if (result.tag === 'pppoe') {
-                broadcastToAll(wss, {
+                broadcastRouterData(wss, router, {
                     type: 'pppoe-list',
                     routerId: router.id,
                     data: tempPppoe
@@ -411,7 +419,7 @@ module.exports = function(activeConnections, broadcastState, wss) {
                     tempPppActive
                 );
 
-                broadcastToAll(wss, {
+                broadcastRouterData(wss, router, {
                     type: 'ppp-active',
                     routerId: router.id,
                     data: tempPppActive
@@ -425,7 +433,7 @@ module.exports = function(activeConnections, broadcastState, wss) {
                     tempArp
                 );
 
-                broadcastToAll(wss, {
+                broadcastRouterData(wss, router, {
                     type: 'arp-list',
                     routerId: router.id,
                     data: tempArp
@@ -434,7 +442,7 @@ module.exports = function(activeConnections, broadcastState, wss) {
                 tempArp = [];
 
             } else if (result.tag === 'ppp-profiles') {
-                broadcastToAll(wss, {
+                broadcastRouterData(wss, router, {
                     type: 'ppp-profiles',
                     routerId: router.id,
                     data: tempPppProfiles
