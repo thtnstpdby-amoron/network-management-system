@@ -1,6 +1,6 @@
 import { store } from '../core/store.js';
 import { getStatusColor, formatMac } from '../utils/formatters.js';
-import { hasAdminPrivileges } from '../utils/auth.js';
+import { hasAdminPrivileges } from '../utils/roles.js';
 
 let marqueeStylesInjected = false;
 const MARQUEE_GAP_PX = 48;
