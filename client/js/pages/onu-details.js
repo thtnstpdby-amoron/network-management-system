@@ -1,5 +1,6 @@
 import { store } from '../core/store.js';
 import { getStatusColor, formatMac } from '../utils/formatters.js';
+import { hasAdminPrivileges } from '../utils/auth.js';
 
 let marqueeStylesInjected = false;
 const MARQUEE_GAP_PX = 48;
@@ -101,6 +102,8 @@ export function renderOnuDetailsPage({
     }
 
     ensureMarqueeStyles();
+
+    const canManagePppoe = hasAdminPrivileges(store.currentUser);
 
     appView.innerHTML = `
         <div class="container flex-col">

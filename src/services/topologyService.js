@@ -233,7 +233,7 @@ async function setOnuArpLink(oltId, onuIndex, { routerId = null, ip = null } = {
     const result = await pool.query(
         `
         INSERT INTO onus (olt_id, onu_index, arp_router_id, arp_ip, arp_mac_source, arp_mac_confidence, arp_updated_at)
-        VALUES ($1, $2, $3, $4, CASE WHEN $3::text IS NULL THEN NULL ELSE 'manual' END, CASE WHEN $3::text IS NULL THEN NULL ELSE 'manual' END, CASE WHEN $3::text IS NULL THEN NULL ELSE now() END)    
+        VALUES ($1, $2, $3, $4, CASE WHEN $3::text IS NULL THEN NULL ELSE 'manual' END, CASE WHEN $3::text IS NULL THEN NULL ELSE 'manual' END, CASE WHEN $3::text IS NULL THEN NULL ELSE now() END)
         ON CONFLICT (olt_id, onu_index)
         DO UPDATE SET arp_router_id = EXCLUDED.arp_router_id, arp_ip = EXCLUDED.arp_ip,
                       arp_mac_source = EXCLUDED.arp_mac_source, arp_mac_confidence = EXCLUDED.arp_mac_confidence,

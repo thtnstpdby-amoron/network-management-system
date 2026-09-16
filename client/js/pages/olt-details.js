@@ -32,7 +32,6 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
 
     const canManage = canEditTopology(store.currentUser);
     const canManagePppoe = hasAdminPrivileges(store.currentUser);
-
     const isTouchDevice = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || navigator.maxTouchPoints > 0;
 
     const VIEW_STATE_KEY = `oltDetailsView:${oltId}`;
@@ -41,7 +40,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         let saved = {};
         try { saved = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}'); } catch {  }
         return {
-            filterMode: ['pon', 'area', 'pppoe'].includes(saved.filterMode) ? saved.filterMode : 'pon',
+            filterMode: ['pon', 'area'].includes(saved.filterMode) ? saved.filterMode : 'pon',
             activeFilter: ['offline', 'weak', 'all'].includes(saved.activeFilter) ? saved.activeFilter : 'all',
             selectedPon: typeof saved.selectedPon === 'string' ? saved.selectedPon : 'all',
             selectedArea: typeof saved.selectedArea === 'string' ? saved.selectedArea : 'all',
@@ -61,7 +60,6 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
     let { filterMode, activeFilter, selectedPon, selectedArea, selectedOdp, searchTerm } = loadViewState();
 
     if (!canManage) filterMode = 'area';
-    if (!canManagePppoe && filterMode === 'pppoe') filterMode = 'area';
 
     let oltAreas = [];
     let odpsByArea = {};
@@ -93,6 +91,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
 
     function openAssignFlow(onuIndexes) {
         let currentPicker = null;
+
         const setCurrentPicker = (picker) => {
             if (currentPicker && currentPicker !== picker) currentPicker.destroy();
             currentPicker = picker;
@@ -161,6 +160,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                     body: JSON.stringify({ onuIndexes, odpId }),
                 });
             }
+
             clearSelection();
             store.getOltDetail(oltId);
             win.close();
@@ -174,6 +174,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
 
         const areaOptions = oltAreas.map(a => ({ value: String(a.id), label: a.name }));
         areaOptions.push({ value: '__new_area__', label: '+ Create new Area...' });
+
         const initialAreaValue = oltAreas.length > 0 ? areaOptions[0].value : '__new_area__';
 
         win.body.innerHTML = `
@@ -200,16 +201,20 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                     <label class="text-small text-muted mb-xs" style="display:block;">ODP Name</label>
                     <input type="text" class="input-field w-fill step-odp-name">
                 </div>
+
                 <div class="input-group mb-sm w-fill">
                     <label class="text-small text-muted mb-xs" style="display:block;">Description</label>
                     <input type="text" class="input-field w-fill step-odp-description">
                 </div>
+
                 <div class="input-group mb-sm w-fill">
                     <label class="text-small text-muted mb-xs" style="display:block;">Location</label>
                     <div class="step-location-picker"></div>
                 </div>
+
                 <div class="step-error auth-error" role="alert"></div>
             </div>
+
             <div class="flex-row justify-content mt-sm" style="width: 100%; padding-top: 12px; border-top: 1px solid var(--border-color); flex-shrink: 0;">
                 <button type="button" class="btn btn-muted step-back">&lt; Back</button>
                 <div class="flex-row" style="gap:8px;">
@@ -234,6 +239,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         const syncNewAreaFieldsVisibility = () => {
             newAreaFields.style.display = areaSelect.value === '__new_area__' ? 'flex' : 'none';
         };
+
         syncNewAreaFieldsVisibility();
         areaSelect.addEventListener('change', syncNewAreaFieldsVisibility);
 
@@ -243,18 +249,31 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         win.body.querySelector('.step-create').addEventListener('click', async () => {
             const creatingNewArea = areaSelect.value === '__new_area__';
             const odpName = odpNameInput.value.trim();
-            if (!odpName) { errorEl.textContent = 'ODP name is required.'; return; }
+
+            if (!odpName) {
+                errorEl.textContent = 'ODP name is required.';
+                return;
+            }
 
             let areaId = areaSelect.value;
 
             if (creatingNewArea) {
                 const areaName = areaNameInput.value.trim();
-                if (!areaName) { errorEl.textContent = 'New area name is required.'; return; }
+
+                if (!areaName) {
+                    errorEl.textContent = 'New area name is required.';
+                    return;
+                }
+
                 try {
                     const { area } = await request(`/api/topology/olts/${oltId}/areas`, {
                         method: 'POST',
-                        body: JSON.stringify({ name: areaName, description: areaDescInput.value.trim() || null }),
+                        body: JSON.stringify({
+                            name: areaName,
+                            description: areaDescInput.value.trim() || null
+                        }),
                     });
+
                     oltAreas = [...oltAreas, area];
                     odpsByArea[area.id] = [];
                     areaId = area.id;
@@ -276,6 +295,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                         longitude,
                     }),
                 });
+
                 odpsByArea[areaId] = [...(odpsByArea[areaId] || []), odp];
                 await doAssign(win, onuIndexes, odp.id, errorEl);
             } catch (err) {
@@ -286,7 +306,10 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
 
     appView.innerHTML = `
         <div class="container flex-col">
-            <button id="btn-back" class="btn btn-muted w-hug">&lt; Back to Dashboard</button>
+            <div class="flex-row justify-content w-fill" style="align-items:center; gap:8px;">
+                <button id="btn-back" class="btn btn-muted w-hug">&lt; Back to Dashboard</button>
+                ${canManagePppoe ? '<button id="btn-open-bindings" class="btn btn-primary w-hug">Bindings</button>' : ''}
+            </div>
 
             <div class="card-box flex-row">
                 <div class="wrapper identity-wrapper w-hug flex-row">
@@ -310,11 +333,9 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                 <div class="head-container flex-row justify-content w-fill mb-sm" style="align-items:center;">
                     <h4 class="text-base text-mono text-shadow">ONUs</h4>
                     <div class="flex-row" style="gap:6px;">
-                        ${canManage ?  '<button id="btn-filter-mode-pon" class="btn text-small">PON</button>' : ''}
-                        ${canManagePppoe ? '<button id="btn-filter-mode-pppoe" class="btn text-small">PPPoE</button>' : ''}
-                        ${canManagePppoe ? '<button id="btn-manage-olt-routers" class="btn text-small">Routers</button>' : ''}
+                        ${canManage ? '<button id="btn-filter-mode-pon" class="btn text-small">PON</button>' : ''}
                         <button id="btn-filter-mode-area" class="btn text-small">Area</button>
-                        ${canManage ?  '<button id="btn-open-topology" class="btn text-small">Topology</button>' : ''}
+                        ${canManage ? '<button id="btn-open-topology" class="btn text-small">Topology</button>' : ''}
                     </div>
                 </div>
 
@@ -339,9 +360,11 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                                 <option value="all">All ODPs</option>
                             </select>
                         </div>
+
                         <div>
                             <div id="onu-filter-nav" style="padding:0 10px 10px; gap:8px;"></div>
                         </div>
+
                         <table class="data-table">
                             <thead>
                                 <tr>
@@ -362,24 +385,12 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                         </table>
                     </div>
                 </div>
-
-                <div id="onu-pppoe-table-wrap" class="table-container w-fill" style="display:none;">
-                    <h4 class="text-base text-mono" style="padding:12px 10px 4px;">Unassigned ONUs</h4>
-                    <table class="data-table">
-                        <thead><tr><th>ONU</th><th>ONU MAC</th><th>PPPoE Client</th><th>ARP IP</th><th>Match</th><th>Action</th></tr></thead>
-                        <tbody id="onu-pppoe-unassigned-table-body"></tbody>
-                    </table>
-                    <h4 class="text-base text-mono" style="padding:20px 10px 4px;">Assigned PPPoE / ARP</h4>
-                    <table class="data-table">
-                        <thead><tr><th>ONU</th><th>ONU MAC</th><th>PPPoE Client</th><th>ARP IP</th><th>Match</th><th>Action</th></tr></thead>
-                        <tbody id="onu-pppoe-assigned-table-body"></tbody>
-                    </table>
-                </div>
             </div>
         </div>
     `;
 
     const errorEl = document.getElementById('onu-error-banner');
+
     const showError = (message = '') => {
         errorEl.textContent = message;
         errorEl.style.display = message ? 'block' : 'none';
@@ -388,7 +399,6 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
     const selected = new Set();
     let anchor = null;
     let visibleOrder = [];
-    const requestedPppoeRouterIds = new Set();
 
     function clearSelection() {
         selected.clear();
@@ -396,143 +406,9 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         renderSelectionUI();
     }
 
-    function ensurePppoeData() {
-        (store.routers || []).forEach(router => {
-            if (requestedPppoeRouterIds.has(router.id)) return;
-            requestedPppoeRouterIds.add(router.id);
-            store.getPppoe(router.id);
-            store.getPppActive(router.id);
-        });
-    }
-
-    async function openLinkedRoutersWindow() {
-        const win = createWindow({ title: 'Routers used for automatic matching', extraClass: 'win-form', width: 460 });
-        win.body.innerHTML = '<div class="text-muted">Loading routers…</div>';
-        try {
-            const [{ routerIds }, routers] = await Promise.all([
-                request(`/api/topology/olts/${encodeURIComponent(oltId)}/routers`),
-                Promise.resolve(store.routers || []),
-            ]);
-            const selected = new Set(routerIds);
-            win.body.innerHTML = `
-                <div class="flex-col" style="gap:12px; padding:8px;">
-                    <p class="text-small text-muted">Only selected routers can automatically match this OLT’s ONUs with PPPoE and ARP data. With none selected, automatic matching is disabled.</p>
-                    <div class="flex-col linked-router-options" style="gap:8px;"></div>
-                    <div class="auth-error linked-router-error" role="alert"></div>
-                    <div class="flex-row justify-end" style="gap:8px;"><button class="btn btn-muted linked-router-cancel">Cancel</button><button class="btn btn-primary linked-router-save">Save routers</button></div>
-                </div>`;
-            const list = win.body.querySelector('.linked-router-options');
-            if (!routers.length) list.textContent = 'No routers are available in your assigned areas.';
-            routers.forEach(router => {
-                const label = document.createElement('label');
-                label.className = 'text-small';
-                const input = document.createElement('input');
-                input.type = 'checkbox'; input.value = router.id; input.checked = selected.has(router.id);
-                label.append(input, ` ${router.name} (${router.ip})`);
-                list.appendChild(label);
-            });
-            win.body.querySelector('.linked-router-cancel').addEventListener('click', win.close);
-            win.body.querySelector('.linked-router-save').addEventListener('click', async () => {
-                const error = win.body.querySelector('.linked-router-error');
-                const next = [...list.querySelectorAll('input:checked')].map(input => input.value);
-                try {
-                    await request(`/api/topology/olts/${encodeURIComponent(oltId)}/routers`, {
-                        method: 'PUT', body: JSON.stringify({ routerIds: next }),
-                    });
-                    win.close();
-                } catch (err) { error.textContent = err.message; }
-            });
-        } catch (err) {
-            win.body.textContent = err.message;
-        }
-    }
-
-    function openSubscriberAssignment(onu) {
-        const win = createWindow({ title: `Assign subscriber: ${onu.name || onu.index}`, extraClass: 'win-form', width: 460 });
-        const routerOptions = (store.routers || []).map(r => `<option value="${escapeAttr(r.id)}">${escapeAttr(r.name)}</option>`).join('');
-        win.body.innerHTML = `
-            <div class="flex-col" style="gap:12px; padding:8px;">
-                <div class="input-group"><label>Source</label><select class="input-field w-fill assignment-kind"><option value="pppoe">PPPoE client</option><option value="arp">ARP entry</option></select></div>
-                <div class="input-group"><label>Router</label><select class="input-field w-fill assignment-router"><option value="">Select router...</option>${routerOptions}</select></div>
-                <div class="input-group"><label class="assignment-label">PPPoE client</label><select class="input-field w-fill assignment-target"><option value="">Select router first...</option></select></div>
-                <div class="auth-error assignment-error" role="alert"></div>
-                <div class="flex-row justify-end" style="gap:8px;"><button class="btn btn-muted assignment-cancel">Cancel</button><button class="btn btn-primary assignment-save">Assign</button></div>
-            </div>`;
-        const kind = win.body.querySelector('.assignment-kind');
-        const router = win.body.querySelector('.assignment-router');
-        const target = win.body.querySelector('.assignment-target');
-        const label = win.body.querySelector('.assignment-label');
-        const error = win.body.querySelector('.assignment-error');
-        const refreshTargets = () => {
-            const routerId = router.value;
-            const isArp = kind.value === 'arp';
-            label.textContent = isArp ? 'ARP IP address' : 'PPPoE client';
-            const values = isArp ? (store.arpList[routerId] || [])
-                .filter(e => e.address)
-                .map(e => ({ value: e.address, label: `${e.address} — ${e['mac-address'] || 'no MAC'}${e.interface ? ` (${e.interface})` : ''}` }))
-                : (store.pppoeList[routerId] || []).map(a => ({ value: a.name, label: a.name }));
-            target.innerHTML = `<option value="">${routerId ? (values.length ? 'Select...' : 'No entries reported yet') : 'Select router first...'}</option>` + values.map(v => `<option value="${escapeAttr(v.value)}">${escapeAttr(v.label)}</option>`).join('');
-        };
-        router.addEventListener('change', () => { ensurePppoeData(); refreshTargets(); });
-        kind.addEventListener('change', refreshTargets);
-        win.body.querySelector('.assignment-cancel').addEventListener('click', win.close);
-        win.body.querySelector('.assignment-save').addEventListener('click', async () => {
-            if (!router.value || !target.value) { error.textContent = 'Choose a router and subscriber entry.'; return; }
-            try {
-                error.textContent = '';
-                await request(`/api/topology/olts/${encodeURIComponent(oltId)}/onus/${encodeURIComponent(onu.index)}/pppoe`, {
-                    method: 'PUT',
-                    body: JSON.stringify(kind.value === 'arp'
-                        ? { routerId: router.value, arpIp: target.value }
-                        : { routerId: router.value, username: target.value }),
-                });
-                store.getOltDetail(oltId);
-                win.close();
-            } catch (err) { error.textContent = err.message; }
-        });
-    }
-
-    function renderPppoeTable(allOnus) {
-        renderSubscriberRows(
-            document.getElementById('onu-pppoe-unassigned-table-body'),
-            allOnus.filter(o => !o.pppoeUsername && !o.arpIp),
-            'Every detected ONU has a PPPoE or ARP assignment.'
-        );
-        renderSubscriberRows(
-            document.getElementById('onu-pppoe-assigned-table-body'),
-            allOnus.filter(o => o.pppoeUsername || o.arpIp),
-            'No PPPoE or ARP assignments yet.'
-        );
-    }
-
-    function renderSubscriberRows(body, onus, emptyMessage) {
-        if (!body) return;
-        body.replaceChildren();
-        if (!onus.length) {
-            const row = document.createElement('tr');
-            row.innerHTML = `<td colspan="6" class="text-muted">${emptyMessage}</td>`;
-            body.appendChild(row);
-            return;
-        }
-        onus.forEach(onu => {
-            const row = document.createElement('tr');
-            const pppoe = onu.pppoeUsername ? `${onu.pppoeUsername} (${onu.pppoeRouterId || '-'})` : '-';
-            const arp = onu.arpIp ? `${onu.arpIp} (${onu.arpRouterId || '-'})` : '-';
-            const sources = [onu.pppoeMacConfidence && `PPPoE: ${onu.pppoeMacConfidence}`, onu.arpMacConfidence && `ARP: ${onu.arpMacConfidence}`].filter(Boolean).join(' · ') || '-';
-            [onu.name || `ONU ${onu.index}`, formatMac(onu.mac) || '-', pppoe, arp, sources].forEach(value => {
-                const cell = document.createElement('td'); cell.textContent = value; row.appendChild(cell);
-            });
-            const action = document.createElement('td');
-            const button = document.createElement('button');
-            button.className = 'btn btn-muted text-small';
-            button.textContent = 'Assign';
-            button.addEventListener('click', () => openSubscriberAssignment(onu));
-            action.appendChild(button); row.appendChild(action); body.appendChild(row);
-        });
-    }
-
     function toggleSelected(idx) {
-        if (selected.has(idx)) selected.delete(idx); else selected.add(idx);
+        if (selected.has(idx)) selected.delete(idx);
+        else selected.add(idx);
         anchor = idx;
     }
 
@@ -540,11 +416,13 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         document.querySelectorAll('#onu-table-body tr[data-row-id]').forEach(tr => {
             const isSelected = selected.has(tr.getAttribute('data-row-id'));
             tr.classList.toggle('is-selected', isSelected);
+
             const checkbox = tr.querySelector('.row-select-checkbox');
             if (checkbox) checkbox.checked = isSelected;
         });
 
         const selectAll = document.getElementById('onu-select-all');
+
         if (selectAll) {
             const visibleSelectedCount = visibleOrder.filter(idx => selected.has(idx)).length;
             selectAll.checked = visibleOrder.length > 0 && visibleSelectedCount === visibleOrder.length;
@@ -552,6 +430,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         }
 
         const bar = document.getElementById('onu-bulk-bar');
+
         if (canManage && selected.size > 0) {
             bar.style.display = 'flex';
             document.getElementById('onu-bulk-count').textContent = `${selected.size} selected`;
@@ -562,13 +441,16 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
 
     function handleRowClick(e, onu) {
         if (e.target.closest('select, button, a, input')) return;
+
         const idx = onu.index;
 
         if (e.shiftKey && anchor != null) {
             const from = visibleOrder.indexOf(anchor);
             const to = visibleOrder.indexOf(idx);
+
             if (from !== -1 && to !== -1) {
                 const [lo, hi] = from < to ? [from, to] : [to, from];
+
                 selected.clear();
                 visibleOrder.slice(lo, hi + 1).forEach(i => selected.add(i));
             }
@@ -586,6 +468,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
     document.getElementById('onu-select-all')?.addEventListener('change', (e) => {
         if (e.target.checked) visibleOrder.forEach(idx => selected.add(idx));
         else visibleOrder.forEach(idx => selected.delete(idx));
+
         renderSelectionUI();
     });
 
@@ -625,6 +508,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
             tr.querySelector('.row-select-checkbox')?.addEventListener('change', (e) => {
                 if (e.target.checked) selected.add(onu.index);
                 else selected.delete(onu.index);
+
                 anchor = onu.index;
                 renderSelectionUI();
             });
@@ -632,13 +516,16 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
             tr.addEventListener('contextmenu', (e) => {
                 if (!canManage) return;
                 if (isTouchDevice) return;
+
                 if (!selected.has(onu.index)) {
                     selected.clear();
                     selected.add(onu.index);
                     anchor = onu.index;
                     renderSelectionUI();
                 }
+
                 const targets = Array.from(selected);
+
                 showContextMenu(e, [
                     {
                         label: `Assign to ODP${targets.length > 1 ? ` (${targets.length} ONUs)` : ''}`,
@@ -649,7 +536,6 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         },
 
         updateRow: (tr, onu) => {
-
             const weak = onu.status === 'online' && onu.rxPowerDbm != null && onu.rxPowerDbm < -27;
 
             const nameEl = tr.querySelector('.td-name .text-truncate');
@@ -667,13 +553,18 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
             tr.querySelector('.td-pon').textContent = onu.ponId ?? '-';
             tr.querySelector('.td-onu-id').textContent = onu.onuId ?? '-';
             tr.querySelector('.td-serial').textContent = onu.displaySerial ?? '-';
-            tr.querySelector('.td-status').innerHTML = `<span style="color:${getStatusColor(onu.status === 'online' ? 'connected' : 'disconnected')}">${onu.status}</span>`;
+
+            tr.querySelector('.td-status').innerHTML =
+                `<span style="color:${getStatusColor(onu.status === 'online' ? 'connected' : 'disconnected')}">${onu.status}</span>`;
+
             tr.querySelector('.td-rx').innerHTML = onu.rxPowerDbm != null
                 ? `<span style="${weak ? 'color:var(--status-warn);font-weight:600;' : ''}">${onu.rxPowerDbm.toFixed(1)}</span>`
                 : '-';
+
             tr.querySelector('.td-tx').innerHTML = onu.txPowerDbm != null
                 ? `<span style="${weak ? 'color:var(--status-warn);font-weight:600;' : ''}">${onu.txPowerDbm.toFixed(1)}</span>`
                 : '-';
+
             tr.querySelector('.td-mac').textContent = formatMac(onu.mac) ?? '-';
 
             tr.classList.toggle('is-selected', selected.has(onu.index));
@@ -690,7 +581,8 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         let dragging = false;
         let dragTouchedIds = new Set();
 
-        const rowAtPoint = (x, y) => document.elementFromPoint(x, y)?.closest('tr[data-row-id]') || null;
+        const rowAtPoint = (x, y) =>
+            document.elementFromPoint(x, y)?.closest('tr[data-row-id]') || null;
 
         const resetPress = () => {
             clearTimeout(pressTimer);
@@ -706,19 +598,28 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
 
         tbodyEl.addEventListener('touchstart', (e) => {
             if (e.target.closest('select, button, a, input')) return;
+
             const touch = e.touches[0];
             const row = rowAtPoint(touch.clientX, touch.clientY);
+
             if (!row) return;
 
-            touchOrigin = { x: touch.clientX, y: touch.clientY };
+            touchOrigin = {
+                x: touch.clientX,
+                y: touch.clientY
+            };
+
             pressTimer = setTimeout(() => {
                 pressTimer = null;
                 dragging = true;
                 dragTouchedIds.clear();
+
                 const idx = row.getAttribute('data-row-id');
+
                 selected.add(idx);
                 dragTouchedIds.add(idx);
                 anchor = idx;
+
                 renderSelectionUI();
                 navigator.vibrate?.(10);
             }, LONG_PRESS_MS);
@@ -733,18 +634,25 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
 
                     if (dx > MOVE_CANCEL_PX || dy > MOVE_CANCEL_PX) resetPress();
                 }
+
                 return;
             }
 
             e.preventDefault();
+
             const touch = e.touches[0];
             const row = rowAtPoint(touch.clientX, touch.clientY);
+
             if (!row) return;
+
             const idx = row.getAttribute('data-row-id');
+
             if (dragTouchedIds.has(idx)) return;
+
             dragTouchedIds.add(idx);
             selected.add(idx);
             anchor = idx;
+
             renderSelectionUI();
         }, { passive: false });
 
@@ -757,15 +665,19 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
 
     function matchesSearch(onu) {
         if (!searchTerm) return true;
+
         const haystack = [onu.name, onu.displaySerial, onu.serial, onu.mac]
             .filter(Boolean)
             .join(' ')
             .toLowerCase();
+
         if (haystack.includes(searchTerm)) return true;
 
         const queryHex = searchTerm.replace(/[^0-9a-f]/gi, '');
+
         if (queryHex.length >= 4 && onu.mac) {
             const macHex = String(onu.mac).replace(/[^0-9a-f]/gi, '').toLowerCase();
+
             if (macHex.includes(queryHex)) return true;
         }
 
@@ -773,16 +685,19 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
     }
 
     function isWeakSignal(onu) {
-        return onu.status === 'online' && onu.rxPowerDbm != null && onu.rxPowerDbm < -27;
+        return onu.status === 'online' &&
+            onu.rxPowerDbm != null &&
+            onu.rxPowerDbm < -27;
     }
 
     function filterOnus(onus) {
         let result = onus;
 
-        if (activeFilter === 'offline')
+        if (activeFilter === 'offline') {
             result = result.filter(o => o.status !== 'online');
-        else if (activeFilter === 'weak')
+        } else if (activeFilter === 'weak') {
             result = result.filter(isWeakSignal);
+        }
 
         if (filterMode === 'pon') {
             if (selectedPon !== 'all') {
@@ -793,6 +708,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                 result = result.filter(o => o.odpId == null);
             } else if (selectedArea !== 'all') {
                 result = result.filter(o => String(o.areaId) === selectedArea);
+
                 if (selectedOdp === 'unassigned') {
                     result = result.filter(o => o.odpId == null);
                 } else if (selectedOdp !== 'all') {
@@ -806,9 +722,16 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
 
     function render() {
         const olt = (store.olts || []).find(o => o.id === oltId);
+
         if (!olt) return;
 
-        const summary = olt.summary || { onlineOnus: 0, offlineOnus: 0, weakSignalOnus: 0, totalOnus: 0 };
+        const summary = olt.summary || {
+            onlineOnus: 0,
+            offlineOnus: 0,
+            weakSignalOnus: 0,
+            totalOnus: 0
+        };
+
         const allOnus = store.oltDetails[oltId]?.onus || [];
 
         document.getElementById('olt-detail-name').textContent = olt.name;
@@ -817,18 +740,6 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         document.getElementById('olt-detail-online').textContent = `Online: ${summary.onlineOnus}`;
         document.getElementById('olt-detail-offline').textContent = `Offline: ${summary.offlineOnus}`;
         document.getElementById('olt-detail-weak').textContent = `Weak: ${summary.weakSignalOnus}`;
-
-        const mainTableWrap = document.getElementById('onu-table-body')?.closest('.table-container');
-        const pppoeTableWrap = document.getElementById('onu-pppoe-table-wrap');
-        if (filterMode === 'pppoe') {
-            if (mainTableWrap) mainTableWrap.style.display = 'none';
-            if (pppoeTableWrap) pppoeTableWrap.style.display = '';
-            ensurePppoeData();
-            renderPppoeTable(allOnus);
-        } else {
-            if (mainTableWrap) mainTableWrap.style.display = '';
-            if (pppoeTableWrap) pppoeTableWrap.style.display = 'none';
-        }
 
         renderFilterNav(filterNavEl, {
             options: [
@@ -839,6 +750,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
             activeKey: activeFilter,
             onSelect: (key) => {
                 if (key === activeFilter) return;
+
                 activeFilter = key;
                 saveViewState();
                 safeRender();
@@ -847,22 +759,35 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         });
 
         const filterModePonBtn = document.getElementById('btn-filter-mode-pon');
-        if (filterModePonBtn) filterModePonBtn.className = `btn text-small ${filterMode === 'pon' ? 'btn-primary' : 'btn-muted'}`;
-        document.getElementById('btn-filter-mode-area').className = `btn text-small ${filterMode === 'area' ? 'btn-primary' : 'btn-muted'}`;
-        const filterModePppoeBtn = document.getElementById('btn-filter-mode-pppoe');
-        if (filterModePppoeBtn) filterModePppoeBtn.className = `btn text-small ${filterMode === 'pppoe' ? 'btn-primary' : 'btn-muted'}`;
+
+        if (filterModePonBtn) {
+            filterModePonBtn.className =
+                `btn text-small ${filterMode === 'pon' ? 'btn-primary' : 'btn-muted'}`;
+        }
+
+        document.getElementById('btn-filter-mode-area').className =
+            `btn text-small ${filterMode === 'area' ? 'btn-primary' : 'btn-muted'}`;
+
         const topologyBtn = document.getElementById('btn-open-topology');
-        if (topologyBtn) topologyBtn.className = `btn text-small ${filterMode === 'area' ? 'btn-primary' : 'btn-muted'}`;
+
+        if (topologyBtn) {
+            topologyBtn.className =
+                `btn text-small ${filterMode === 'area' ? 'btn-primary' : 'btn-muted'}`;
+        }
 
         const ponFilter = document.getElementById('pon-filter');
         const odpFilter = document.getElementById('odp-filter');
-        ponFilter.style.display = filterMode === 'pon' ? '' : 'none';
-        odpFilter.style.display = filterMode === 'area' && selectedArea !== 'all' && selectedArea !== 'unassigned' ? '' : 'none';
-        areaNavEl.style.display = filterMode === 'area' ? '' : 'none';
 
-        if (filterMode === 'pppoe') {
-            return;
-        }
+        ponFilter.style.display = filterMode === 'pon' ? '' : 'none';
+
+        odpFilter.style.display =
+            filterMode === 'area' &&
+            selectedArea !== 'all' &&
+            selectedArea !== 'unassigned'
+                ? ''
+                : 'none';
+
+        areaNavEl.style.display = filterMode === 'area' ? '' : 'none';
 
         if (filterMode === 'pon') {
             const availablePons = [
@@ -870,21 +795,29 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
             ].sort((a, b) => a - b);
 
             const ponsKey = availablePons.join(',');
+
             if (ponFilter._lastPonsKey !== ponsKey) {
                 ponFilter._lastPonsKey = ponsKey;
+
                 const current = ponFilter.value;
+
                 ponFilter.innerHTML =
                     '<option value="all">All PONs</option>' +
                     availablePons.map(p => `<option value="${p}">PON ${p}</option>`).join('');
-                ponFilter.value = availablePons.includes(Number(current)) ? current : 'all';
+
+                ponFilter.value =
+                    availablePons.includes(Number(current))
+                        ? current
+                        : 'all';
             }
         } else {
-
             const areaCounts = new Map();
+
             allOnus.forEach(o => {
                 const key = o.areaId != null ? String(o.areaId) : 'unassigned';
                 const label = o.areaId != null ? (o.areaName ?? key) : 'Unassigned';
                 const entry = areaCounts.get(key) || { label, count: 0 };
+
                 entry.count++;
                 areaCounts.set(key, entry);
             });
@@ -893,7 +826,11 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                 { key: 'all', label: 'All Areas', count: allOnus.length },
                 ...[...areaCounts.entries()]
                     .sort((a, b) => a[1].label.localeCompare(b[1].label))
-                    .map(([key, v]) => ({ key, label: v.label, count: v.count })),
+                    .map(([key, v]) => ({
+                        key,
+                        label: v.label,
+                        count: v.count
+                    })),
             ];
 
             renderFilterNav(areaNavEl, {
@@ -901,6 +838,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                 activeKey: selectedArea,
                 onSelect: (key) => {
                     if (key === selectedArea) return;
+
                     selectedArea = key;
                     selectedOdp = 'all';
                     saveViewState();
@@ -911,29 +849,45 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
 
             if (selectedArea !== 'all' && selectedArea !== 'unassigned') {
                 const odpCounts = new Map();
+
                 allOnus
                     .filter(o => String(o.areaId) === selectedArea)
                     .forEach(o => {
                         const key = o.odpId != null ? String(o.odpId) : 'unassigned';
                         const label = o.odpId != null ? (o.odpName ?? key) : 'Unassigned';
+
                         odpCounts.set(key, label);
                     });
 
-                const availableOdps = [...odpCounts.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+                const availableOdps =
+                    [...odpCounts.entries()]
+                        .sort((a, b) => a[1].localeCompare(b[1]));
+
                 const odpsKey = availableOdps.map(([k]) => k).join(',');
+
                 if (odpFilter._lastOdpsKey !== odpsKey) {
                     odpFilter._lastOdpsKey = odpsKey;
+
                     const current = odpFilter.value;
+
                     odpFilter.innerHTML =
                         '<option value="all">All ODPs</option>' +
-                        availableOdps.map(([key, label]) => `<option value="${key}">${label}</option>`).join('');
-                    odpFilter.value = availableOdps.some(([key]) => key === current) ? current : 'all';
+                        availableOdps
+                            .map(([key, label]) => `<option value="${key}">${label}</option>`)
+                            .join('');
+
+                    odpFilter.value =
+                        availableOdps.some(([key]) => key === current)
+                            ? current
+                            : 'all';
                 }
             }
         }
 
         const visibleOnus = filterOnus(allOnus);
+
         visibleOrder = visibleOnus.map(o => o.index);
+
         table.render(visibleOnus);
         renderSelectionUI();
     }
@@ -942,7 +896,12 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         window.location.hash = '#/';
     };
 
+    document.getElementById('btn-open-bindings')?.addEventListener('click', () => {
+        window.location.hash = `#/olt/${encodeURIComponent(oltId)}/bindings`;
+    });
+
     document.getElementById('onu-search').value = searchTerm;
+
     document.getElementById('onu-search').addEventListener('input', (e) => {
         searchTerm = e.target.value.trim().toLowerCase();
         saveViewState();
@@ -963,20 +922,11 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
 
     document.getElementById('btn-filter-mode-pon')?.addEventListener('click', () => {
         if (filterMode === 'pon') return;
+
         filterMode = 'pon';
         saveViewState();
         safeRender();
     });
-
-    document.getElementById('btn-filter-mode-pppoe')?.addEventListener('click', () => {
-        if (filterMode === 'pppoe') return;
-        filterMode = 'pppoe';
-        saveViewState();
-        safeRender();
-    });
-
-    document.getElementById('btn-manage-olt-routers')?.addEventListener('click', openLinkedRoutersWindow);
-
 
     const topologyBtn = document.getElementById('btn-open-topology');
 
@@ -988,6 +938,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
 
     document.getElementById('btn-filter-mode-area').addEventListener('click', () => {
         if (filterMode === 'area') return;
+
         filterMode = 'area';
         saveViewState();
         safeRender();
@@ -995,6 +946,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
 
     document.getElementById('btn-bulk-assign').addEventListener('click', () => {
         if (selected.size === 0) return;
+
         openAssignFlow(Array.from(selected));
     });
 
@@ -1011,9 +963,14 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
     store.init();
 
     const listener = () => safeRender();
+
     store.subscribe(listener);
     store.getOltDetail(oltId);
-    if (canManage) loadTopologyMeta().then(() => safeRender());
+
+    if (canManage) {
+        loadTopologyMeta().then(() => safeRender());
+    }
+
     safeRender();
 
     return () => {

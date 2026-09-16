@@ -1,9 +1,9 @@
-
 import { renderDashboardPage } from '../pages/dashboard.js';
 import { renderRouterDetailsPage } from '../pages/router-details.js';
 import { renderOltDetailsPage } from '../pages/olt-details.js';
 import { renderOnuDetailsPage } from '../pages/onu-details.js';
 import { renderOnuPppoePage } from '../pages/onu-pppoe.js';
+import { renderOnuBindingsPage } from '../pages/onu-bindings.js';
 import { renderOltTopologyPage } from '../pages/olt-topology.js';
 import { renderPppoePage } from '../pages/pppoe.js';
 import { renderIpAddressesPage } from '../pages/ip-addresses.js';
@@ -32,6 +32,7 @@ function handleRouting() {
     if (typeof currentViewCleanup === 'function') {
         currentViewCleanup();
     }
+
     appView.innerHTML = '';
 
     const hash = window.location.hash || '#/';
@@ -47,6 +48,16 @@ function handleRouting() {
             appView,
             routerId: decodeURIComponent(onuPppoeMatch[1]),
             onuIndex: decodeURIComponent(onuPppoeMatch[2])
+        });
+        return;
+    }
+
+    const onuBindingsMatch = path.match(/^#\/olt\/([^/]+)\/bindings$/);
+
+    if (onuBindingsMatch) {
+        currentViewCleanup = renderOnuBindingsPage({
+            appView,
+            routerId: decodeURIComponent(onuBindingsMatch[1])
         });
         return;
     }
@@ -86,6 +97,7 @@ function handleRouting() {
         routerId
     });
 }
+
 async function syncCurrentUser() {
     try {
         const res = await fetch('/api/session', { credentials: 'same-origin' });
@@ -103,6 +115,7 @@ async function syncCurrentUser() {
             role: body.role,
             areas: body.areas,
         };
+
         store.currentUser = user;
         sessionStorage.setItem('currentUser', JSON.stringify(user));
         return true;
@@ -122,4 +135,5 @@ window.addEventListener('DOMContentLoaded', async () => {
         console.error('Push initialization failed:', err);
     });
 });
+
 window.addEventListener('hashchange', handleRouting);

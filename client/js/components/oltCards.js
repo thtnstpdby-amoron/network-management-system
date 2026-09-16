@@ -1,10 +1,27 @@
 import { store } from '../core/store.js';
 import { getStatusColor } from '../utils/formatters.js';
 import { hasAdminPrivileges } from '../utils/roles.js';
-import { openFormWindow } from './windows.js';
+import { createWindow, openFormWindow } from './windows.js';
 import { openDeviceNotificationsWindow } from './deviceNotifications.js';
 import { showContextMenu } from './contextMenu.js';
 import { openPingWindow } from './pingTool.js';
+
+async function request(url, options = {}) {
+    const response = await fetch(url, {
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+        ...options,
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.error || 'Request failed.');
+    return body;
+}
+
+function escapeAttr(value) {
+    const el = document.createElement('div');
+    el.textContent = value ?? '';
+    return el.innerHTML;
+}
 
 function requestEditOlt(oltId) {
     const handleCredentials = (e) => {
@@ -17,7 +34,6 @@ function requestEditOlt(oltId) {
 }
 
 function oltFormFields(olt = {}) {
-
     const areaOptions = store.areas;
 
     return [
@@ -26,7 +42,10 @@ function oltFormFields(olt = {}) {
         { id: 'o-ip', label: 'Management IP', placeholder: 'Management IP', value: olt.ip },
         { id: 'o-port', label: 'SNMP Port', placeholder: 'SNMP Port', type: 'number', value: olt.port ?? 161 },
         {
-            id: 'o-version', label: 'SNMP Version', type: 'select', value: olt.snmpVersion ?? '2c',
+            id: 'o-version',
+            label: 'SNMP Version',
+            type: 'select',
+            value: olt.snmpVersion ?? '2c',
             options: [
                 { value: '2c', label: 'SNMPv2c' },
                 { value: '1', label: 'SNMPv1' },
@@ -34,7 +53,18 @@ function oltFormFields(olt = {}) {
         },
         { id: 'o-community', label: 'SNMP Community', placeholder: 'SNMP Community', type: 'text', value: olt.community },
         { id: 'o-area', label: 'Area', placeholder: 'Area', type: 'datalist', options: areaOptions, value: olt.area },
-        { id: 'o-vendor', label: 'Vendor', type: 'select', value: olt.vendorProfile ?? 'cdata', options: [{ value: 'cdata', label: 'C-Data' }, { value: 'hsgq', label: 'HSGQ' }, { value: 'hsairpo', label: 'HSAIRPO' }, { value: 'hioso', label: 'HiOSO' }]},
+        {
+            id: 'o-vendor',
+            label: 'Vendor',
+            type: 'select',
+            value: olt.vendorProfile ?? 'cdata',
+            options: [
+                { value: 'cdata', label: 'C-Data' },
+                { value: 'hsgq', label: 'HSGQ' },
+                { value: 'hsairpo', label: 'HSAIRPO' },
+                { value: 'hioso', label: 'HiOSO' },
+            ],
+        },
     ];
 }
 
@@ -48,6 +78,7 @@ export function openAddOltWindow() {
                 alert('Name and IP are required!');
                 return false;
             }
+
             store.addOlt({
                 name: data['o-name'],
                 ip: data['o-ip'],
@@ -61,27 +92,163 @@ export function openAddOltWindow() {
     });
 }
 
-function openEditOltWindow(olt) {
-    openFormWindow({
+async function openEditOltWindow(olt) {
+    const win = createWindow({
         title: `Edit OLT: ${olt.name}`,
-        fields: oltFormFields(olt),
-        saveText: 'Save Changes',
-        onSave: (data) => {
-            if (!data['o-name'] || !data['o-ip']) {
-                alert('Name and IP are required!');
-                return false;
-            }
-            store.editOlt(data['o-id'], {
-                name: data['o-name'],
-                ip: data['o-ip'],
-                port: data['o-port'],
-                snmpVersion: data['o-version'],
-                community: data['o-community'],
-                area: data['o-area'],
-                vendorProfile: data['o-vendor'],
-            });
-        },
+        extraClass: 'win-form',
+        width: 460,
     });
+
+    win.body.innerHTML = `
+        <div class="win-form-scroll" style="max-height:60vh; overflow-y:auto; overflow-x:hidden; padding-right:8px;">
+            <input type="hidden" class="o-id" value="${escapeAttr(olt.id)}">
+
+            <div class="input-group mb-sm w-fill">
+                <label class="text-small text-muted mb-xs" style="display:block;">OLT Name</label>
+                <input class="input-field w-fill o-name" value="${escapeAttr(olt.name)}">
+            </div>
+
+            <div class="input-group mb-sm w-fill">
+                <label class="text-small text-muted mb-xs" style="display:block;">Management IP</label>
+                <input class="input-field w-fill o-ip" value="${escapeAttr(olt.ip)}">
+            </div>
+
+            <div class="input-group mb-sm w-fill">
+                <label class="text-small text-muted mb-xs" style="display:block;">SNMP Port</label>
+                <input type="number" class="input-field w-fill o-port" value="${escapeAttr(olt.port ?? 161)}">
+            </div>
+
+            <div class="input-group mb-sm w-fill">
+                <label class="text-small text-muted mb-xs" style="display:block;">SNMP Version</label>
+                <select class="input-field w-fill o-version">
+                    <option value="2c" ${olt.snmpVersion === '2c' || !olt.snmpVersion ? 'selected' : ''}>SNMPv2c</option>
+                    <option value="1" ${olt.snmpVersion === '1' ? 'selected' : ''}>SNMPv1</option>
+                </select>
+            </div>
+
+            <div class="input-group mb-sm w-fill">
+                <label class="text-small text-muted mb-xs" style="display:block;">SNMP Community</label>
+                <input class="input-field w-fill o-community" value="${escapeAttr(olt.community)}">
+            </div>
+
+            <div class="input-group mb-sm w-fill">
+                <label class="text-small text-muted mb-xs" style="display:block;">Area</label>
+                <input class="input-field w-fill o-area" list="olt-edit-areas-${escapeAttr(olt.id)}" value="${escapeAttr(olt.area)}">
+                <datalist id="olt-edit-areas-${escapeAttr(olt.id)}">
+                    ${(store.areas || []).map(a => `<option value="${escapeAttr(a)}"></option>`).join('')}
+                </datalist>
+            </div>
+
+            <div class="input-group mb-sm w-fill">
+                <label class="text-small text-muted mb-xs" style="display:block;">Vendor</label>
+                <select class="input-field w-fill o-vendor">
+                    <option value="cdata">C-Data</option>
+                    <option value="hsgq">HSGQ</option>
+                    <option value="hsairpo">HSAIRPO</option>
+                    <option value="hioso">HiOSO</option>
+                </select>
+            </div>
+
+            <div style="margin-top:16px; padding-top:12px; border-top:1px solid var(--border-color);">
+                <div class="text-small text-muted mb-xs">Routers for automatic matching</div>
+                <div class="text-small text-muted mb-sm">
+                    Only selected routers can automatically match this OLT’s ONUs with PPPoE and ARP data.
+                    With none selected, automatic matching is disabled.
+                </div>
+                <div class="flex-col o-router-options" style="gap:8px;">
+                    <span class="text-small text-muted">Loading routers…</span>
+                </div>
+                <div class="auth-error o-router-error" role="alert"></div>
+            </div>
+        </div>
+
+        <div class="flex-row justify-end mt-sm" style="gap:12px; width:100%; padding-top:12px; border-top:1px solid var(--border-color); flex-shrink:0;">
+            <button class="btn-cancel btn btn-muted">Cancel</button>
+            <button class="btn-save btn btn-primary">Save Changes</button>
+        </div>
+    `;
+
+    const vendor = win.body.querySelector('.o-vendor');
+    vendor.value = olt.vendorProfile ?? 'cdata';
+
+    const routerList = win.body.querySelector('.o-router-options');
+    const routerError = win.body.querySelector('.o-router-error');
+
+    try {
+        const [{ routerIds }, routers] = await Promise.all([
+            request(`/api/topology/olts/${encodeURIComponent(olt.id)}/routers`),
+            Promise.resolve(store.routers || []),
+        ]);
+
+        const selectedRouterIds = new Set(routerIds);
+
+        routerList.replaceChildren();
+
+        if (!routers.length) {
+            routerList.textContent = 'No routers are available in your assigned areas.';
+        } else {
+            routers.forEach(router => {
+                const label = document.createElement('label');
+                label.className = 'text-small';
+
+                const input = document.createElement('input');
+                input.type = 'checkbox';
+                input.value = router.id;
+                input.checked = selectedRouterIds.has(router.id);
+
+                label.append(input, ` ${router.name} (${router.ip})`);
+                routerList.appendChild(label);
+            });
+        }
+    } catch (err) {
+        routerList.textContent = 'Failed to load routers.';
+        routerError.textContent = err.message;
+    }
+
+    win.body.querySelector('.btn-cancel').onclick = win.close;
+
+    win.body.querySelector('.btn-save').onclick = async () => {
+        const data = {
+            'o-id': olt.id,
+            'o-name': win.body.querySelector('.o-name').value.trim(),
+            'o-ip': win.body.querySelector('.o-ip').value.trim(),
+            'o-port': Number(win.body.querySelector('.o-port').value),
+            'o-version': win.body.querySelector('.o-version').value,
+            'o-community': win.body.querySelector('.o-community').value,
+            'o-area': win.body.querySelector('.o-area').value,
+            'o-vendor': win.body.querySelector('.o-vendor').value,
+        };
+
+        if (!data['o-name'] || !data['o-ip']) {
+            alert('Name and IP are required!');
+            return;
+        }
+
+        const nextRouterIds = [...routerList.querySelectorAll('input:checked')]
+            .map(input => input.value);
+
+        try {
+            await Promise.all([
+                Promise.resolve(store.editOlt(data['o-id'], {
+                    name: data['o-name'],
+                    ip: data['o-ip'],
+                    port: data['o-port'],
+                    snmpVersion: data['o-version'],
+                    community: data['o-community'],
+                    area: data['o-area'],
+                    vendorProfile: data['o-vendor'],
+                })),
+                request(`/api/topology/olts/${encodeURIComponent(olt.id)}/routers`, {
+                    method: 'PUT',
+                    body: JSON.stringify({ routerIds: nextRouterIds }),
+                }),
+            ]);
+
+            win.close();
+        } catch (err) {
+            routerError.textContent = err.message;
+        }
+    };
 }
 
 export function renderOlts() {
@@ -94,16 +261,22 @@ export function renderOlts() {
 
     Array.from(listEl.children).forEach(child => {
         const id = child.id.replace('olt-card-', '');
+
         if (child.id === 'olt-list-empty-banner') return;
-        if (!currentIds.has(id)) child.remove();
+
+        if (!currentIds.has(id)) {
+            child.remove();
+        }
     });
 
     let emptyBanner = document.getElementById('olt-list-empty-banner');
+
     if (olts.length === 0) {
         if (!emptyBanner) {
             emptyBanner = document.createElement('div');
             emptyBanner.id = 'olt-list-empty-banner';
             emptyBanner.className = 'empty-banner';
+
             emptyBanner.innerHTML = `
                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
                     <rect x="4" y="9" width="16" height="6" rx="1"></rect>
@@ -114,15 +287,25 @@ export function renderOlts() {
                 </svg>
                 <span>No OLTs here yet.</span>
             `;
+
             listEl.appendChild(emptyBanner);
         }
+
         return;
-    } else if (emptyBanner) {
+    }
+
+    if (emptyBanner) {
         emptyBanner.remove();
     }
 
     olts.forEach(olt => {
-        const summary = olt.summary || { totalOnus: 0, onlineOnus: 0, offlineOnus: 0, weakSignalOnus: 0 };
+        const summary = olt.summary || {
+            totalOnus: 0,
+            onlineOnus: 0,
+            offlineOnus: 0,
+            weakSignalOnus: 0,
+        };
+
         const statusColor = getStatusColor(olt.status);
         const cardId = `olt-card-${olt.id}`;
         let card = document.getElementById(cardId);
@@ -131,37 +314,51 @@ export function renderOlts() {
             card = document.createElement('div');
             card.id = cardId;
             card.className = 'card-box card-hover flex-col w-fill';
+
             card.innerHTML = `
                 <div class="flex-row justify-content w-fill">
                     <div class="identity-wrapper w-hug">
                         <div class="wrapper flex-row w-fill">
-                            <div class= "status-pill h-fill w-hug"></div>
-                            <div class= "flex-col">
+                            <div class="status-pill h-fill w-hug"></div>
+                            <div class="flex-col">
                                 <span class="olt-name text-base"></span>
-                                ${canEdit ? `<span class="olt-ip text-small text-muted"></span>` : ''}
+                                ${canEdit ? '<span class="olt-ip text-small text-muted"></span>' : ''}
                             </div>
                         </div>
                     </div>
-                    <div class="flex-row" style="align-items:flex-end; gap:6px;">
-                            <button class="btn btn-notifications-olt flex-row btn-desktop-only" style="background-color: transparent; border: 1px solid var(--text-muted); color: var(--text-muted); padding: 6px 12px; gap: 6px; cursor: pointer;" aria-label="Notifications">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
-                            </button>
-                            ${canEdit ? `
-                                <button class="btn btn-edit-olt flex-row btn-desktop-only" style="background-color: transparent; border: 1px solid var(--text-muted); color: var(--text-muted); padding: 6px 12px; gap: 6px; cursor: pointer;">
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
-                                </button>
-                                <button class="btn btn-delete-olt flex-row btn-desktop-only" style="background-color: transparent; border: 1px solid var(--status-down); color: var(--status-down); padding: 6px 12px; gap: 6px; cursor: pointer;">
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
-                                </button>
-                            ` : ''}
+
+                    <div class="flex-row" style="align-items:flex-end;">
+                        <button
+                            class="btn btn-olt-menu flex-row"
+                            style="background-color:transparent; border:none; color:var(--text-muted); padding:6px; cursor:pointer;"
+                            aria-label="OLT actions"
+                            title="OLT actions"
+                        >
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <circle cx="12" cy="5" r="1"></circle>
+                                <circle cx="12" cy="12" r="1"></circle>
+                                <circle cx="12" cy="19" r="1"></circle>
+                            </svg>
+                        </button>
                     </div>
                 </div>
+
                 <div class="metrics-container flex-row justify-content w-fill" style="padding:10px 14px;">
-                    <div class="flex-col"><span class="text-small text-muted">ONUs Online</span><span class="olt-online text-mono"></span></div>
-                    <div class="flex-col"><span class="text-small text-muted">ONUs Offline</span><span class="olt-offline text-mono"></span></div>
-                    <div class="flex-col"><span class="text-small text-muted">Weak Signal</span><span class="olt-weak text-mono"></span></div>
+                    <div class="flex-col">
+                        <span class="text-small text-muted">ONUs Online</span>
+                        <span class="olt-online text-mono"></span>
+                    </div>
+                    <div class="flex-col">
+                        <span class="text-small text-muted">ONUs Offline</span>
+                        <span class="olt-offline text-mono"></span>
+                    </div>
+                    <div class="flex-col">
+                        <span class="text-small text-muted">Weak Signal</span>
+                        <span class="olt-weak text-mono"></span>
+                    </div>
                 </div>
             `;
+
             listEl.appendChild(card);
 
             card.addEventListener('click', (e) => {
@@ -169,50 +366,87 @@ export function renderOlts() {
                 window.location.hash = `#/olt-details?id=${olt.id}`;
             });
 
-            card.addEventListener('contextmenu', (e) => {
-                e.preventDefault();
+            const showOltActions = (e) => {
+                e?.preventDefault();
+                e?.stopPropagation();
+
+                const isConnected =
+                    olt.status === 'connected' ||
+                    olt.status === 'degraded';
+
                 const items = [
-                    { label: 'View Details', action: () => { window.location.hash = `#/olt-details?id=${olt.id}`; } },
-                    { label: 'Notifications', action: () => notifBtn.click() },
+                    {
+                        label: 'View Details',
+                        action: () => {
+                            window.location.hash = `#/olt-details?id=${olt.id}`;
+                        },
+                    },
+                    {
+                        label: 'Notifications',
+                        action: () => {
+                            openDeviceNotificationsWindow('olt', olt.id, olt.name);
+                        },
+                    },
                 ];
+
                 if (canEdit) {
                     items.push(
-                        { label: 'Edit OLT', action: () => requestEditOlt(olt.id) },
-                        { label: olt.status === 'connected' || olt.status === 'degraded' ? 'Disconnect' : 'Connect', action: () => {
-                            if (olt.status === 'connected' || olt.status === 'degraded') store.disconnectOlt(olt.id);
-                            else store.connectOlt(olt.id);
-                        }},
-                        { label: 'Delete OLT', action: () => {
-                            if (confirm(`Delete OLT "${olt.name}"?`)) store.deleteOlt(olt.id);
-                        }},
-                        { label: 'Ping',
+                        {
+                            label: 'Edit OLT',
+                            action: () => requestEditOlt(olt.id),
+                        },
+                        {
+                            label: isConnected ? 'Disconnect' : 'Connect',
                             action: () => {
-                                openPingWindow({ mode: 'vps', deviceType: 'olt', deviceId: olt.id, initialTarget: olt.ip });
-                        }},
+                                if (isConnected) {
+                                    store.disconnectOlt(olt.id);
+                                } else {
+                                    store.connectOlt(olt.id);
+                                }
+                            },
+                        },
+                        {
+                            label: 'Delete OLT',
+                            action: () => {
+                                if (confirm(`Delete OLT "${olt.name}"?`)) {
+                                    store.deleteOlt(olt.id);
+                                }
+                            },
+                        },
+                        {
+                            label: 'Ping',
+                            action: () => {
+                                openPingWindow({
+                                    mode: 'vps',
+                                    deviceType: 'olt',
+                                    deviceId: olt.id,
+                                    initialTarget: olt.ip,
+                                });
+                            },
+                        },
                     );
                 }
+
                 showContextMenu(e, items);
-            });
+            };
 
-            const notifBtn = card.querySelector('.btn-notifications-olt');
-            if (notifBtn) notifBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                openDeviceNotificationsWindow('olt', olt.id, olt.name);
-            });
+            card.addEventListener('contextmenu', showOltActions);
 
-            const editBtn = card.querySelector('.btn-edit-olt');
-            if (editBtn) editBtn.addEventListener('click', (e) => { e.stopPropagation(); requestEditOlt(olt.id); });
+            const menuBtn = card.querySelector('.btn-olt-menu');
 
-            const deleteBtn = card.querySelector('.btn-delete-olt');
-            if (deleteBtn) deleteBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                if (confirm(`Delete OLT "${olt.name}"?`)) store.deleteOlt(olt.id);
-            });
+            if (menuBtn) {
+                menuBtn.addEventListener('click', showOltActions);
+            }
         }
 
         card.querySelector('.olt-name').textContent = olt.name;
         card.dataset.area = olt.area || '';
-        if (canEdit) card.querySelector('.olt-ip').textContent = olt.ip;
+
+        const ipEl = card.querySelector('.olt-ip');
+        if (ipEl) {
+            ipEl.textContent = olt.ip;
+        }
+
         card.querySelector('.status-pill').style.backgroundColor = statusColor;
         card.querySelector('.olt-online').textContent = summary.onlineOnus;
         card.querySelector('.olt-offline').textContent = summary.offlineOnus;
