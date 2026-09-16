@@ -22,14 +22,6 @@ async function request(url, options = {}) {
     return body;
 }
 
-// Per-ONU view onto a PPPoE secret: which router/username this ONU's
-// subscriber logs in with, its live status, and (for admins/SA(HAL))
-// the same edit/enable/disable/kick/delete controls the router-wide
-// PPPoE Secrets page has. Editing here is gated the same way that page
-// already is -- hasAdminPrivileges -- not requireTopologyEditor, since
-// this is a router-management action rather than an OLT-topology one;
-// technician/lead-technician never reach it because they have no router
-// access at all.
 export function renderOnuPppoePage({ appView, routerId: oltId, onuIndex }) {
     if (!oltId || !onuIndex) {
         appView.innerHTML = `<div class="container"><h3>ONU not found.</h3></div>`;
@@ -42,9 +34,11 @@ export function renderOnuPppoePage({ appView, routerId: oltId, onuIndex }) {
         <div class="container flex-col w-fill">
             <button id="btn-back-onu" class="btn btn-muted w-hug mb-md">&lt; Back to ONU</button>
 
-            <div class="wrapper justify-content flex-row mb-md">
-                <h4 class="text-mono">PPPoE Client</h4>
-            </div>
+            ${canManagePppoe ? `
+                <div class="wrapper justify-content flex-row mb-md">
+                    <h4 class="text-mono">PPPoE Client</h4>
+                </div>
+            ` : ''}
 
             <div id="pppoe-client-error" class="auth-error" role="alert"></div>
             <div id="pppoe-client-body"></div>

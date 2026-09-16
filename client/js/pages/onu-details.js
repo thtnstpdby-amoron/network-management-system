@@ -132,10 +132,12 @@ export function renderOnuDetailsPage({
 
                     </div>
 
+                    ${canManagePppoe ? `
                     <div class="wrapper flex-row" style="padding-top: 4px;">
                         <button id="btn-onu-pppoe" class="btn btn-muted text-small">PPPoE Client</button>
                     </div>
-
+                    ` : ''}
+                    
                     <div class="container">
                         <div class="wrapper identity-wrapper flex-row justify-content">
                             <span class="text-base">ONU Details</span>

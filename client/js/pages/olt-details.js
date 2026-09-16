@@ -33,10 +33,6 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
     const canManage = canEditTopology(store.currentUser);
     const canManagePppoe = hasAdminPrivileges(store.currentUser);
 
-    // Right-click "Assign to ODP" (contextmenu) is a desktop-only
-    // affordance -- on a touchscreen, a long-press instead starts a
-    // drag-to-select gesture (see the touch handlers wired up below),
-    // so the two can't coexist on the same gesture.
     const isTouchDevice = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || navigator.maxTouchPoints > 0;
 
     const VIEW_STATE_KEY = `oltDetailsView:${oltId}`;
@@ -315,9 +311,9 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                     <h4 class="text-base text-mono text-shadow">ONUs</h4>
                     <div class="flex-row" style="gap:6px;">
                         ${canManage ?  '<button id="btn-filter-mode-pon" class="btn text-small">PON</button>' : ''}
-                        <button id="btn-filter-mode-area" class="btn text-small">AREA</button>
                         ${canManagePppoe ? '<button id="btn-filter-mode-pppoe" class="btn text-small">PPPoE</button>' : ''}
                         ${canManagePppoe ? '<button id="btn-manage-olt-routers" class="btn text-small">Routers</button>' : ''}
+                        <button id="btn-filter-mode-area" class="btn text-small">Area</button>
                         ${canManage ?  '<button id="btn-open-topology" class="btn text-small">Topology</button>' : ''}
                     </div>
                 </div>
@@ -587,9 +583,6 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         renderSelectionUI();
     }
 
-    // "Select all" in the header only affects the currently visible
-    // (filtered) rows -- it doesn't reach into ONUs hidden by the
-    // area/PON/status filters.
     document.getElementById('onu-select-all')?.addEventListener('change', (e) => {
         if (e.target.checked) visibleOrder.forEach(idx => selected.add(idx));
         else visibleOrder.forEach(idx => selected.delete(idx));
@@ -629,10 +622,6 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                 window.location.hash = `#/olt/${oltId}/onu/${encodeURIComponent(onu.index)}`;
             });
 
-            // A real checkbox is the reliable way to multi-select on a
-            // touchscreen -- no modifier keys, no long-press timing, no
-            // guessing whether the browser will fire a synthetic click.
-            // It works identically on desktop too.
             tr.querySelector('.row-select-checkbox')?.addEventListener('change', (e) => {
                 if (e.target.checked) selected.add(onu.index);
                 else selected.delete(onu.index);
@@ -691,13 +680,6 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         },
     });
 
-    // Touch drag-select: on a touchscreen, long-pressing a row starts a
-    // "paint" gesture -- every row the finger subsequently drags over
-    // gets added to the selection, and lifting the finger commits it.
-    // This is the touch equivalent of Shift-dragging a mouse selection,
-    // and it's why the right-click "Assign to ODP" menu above is turned
-    // off on touch devices: both gestures start from a press-and-hold on
-    // a row, so they can't be told apart otherwise.
     if (isTouchDevice && canManage) {
         const tbodyEl = document.getElementById('onu-table-body');
         const LONG_PRESS_MS = 450;
@@ -748,15 +730,12 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                     const touch = e.touches[0];
                     const dx = Math.abs(touch.clientX - touchOrigin.x);
                     const dy = Math.abs(touch.clientY - touchOrigin.y);
-                    // A real scroll/swipe moved before the long-press
-                    // fired -- this wasn't a select gesture, let it scroll.
+
                     if (dx > MOVE_CANCEL_PX || dy > MOVE_CANCEL_PX) resetPress();
                 }
                 return;
             }
 
-            // Once actually dragging a selection, stop the page from
-            // also scrolling underneath the finger.
             e.preventDefault();
             const touch = e.touches[0];
             const row = rowAtPoint(touch.clientX, touch.clientY);
@@ -784,9 +763,6 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
             .toLowerCase();
         if (haystack.includes(searchTerm)) return true;
 
-        // MAC addresses get pasted in with all sorts of separators --
-        // colons, dashes, dots, or none at all -- so compare the bare
-        // hex digits too, not just an exact substring match.
         const queryHex = searchTerm.replace(/[^0-9a-f]/gi, '');
         if (queryHex.length >= 4 && onu.mac) {
             const macHex = String(onu.mac).replace(/[^0-9a-f]/gi, '').toLowerCase();
