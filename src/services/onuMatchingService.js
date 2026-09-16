@@ -100,26 +100,52 @@ async function fetchArpCandidates() {
 async function fetchAllowedRoutersByOlt() {
     const result = await pool.query(`SELECT olt_id, router_id FROM olt_router_links`);
     const allowed = new Map();
+
     result.rows.forEach(({ olt_id, router_id }) => {
-        if (!allowed.has(olt_id)) allowed.set(olt_id, new Set());
+        if (!allowed.has(olt_id)) {
+            allowed.set(olt_id, new Set());
+        }
+
         allowed.get(olt_id).add(router_id);
     });
+
     return allowed;
 }
 
-function runMatchesForLinkedOlts(onuCandidates, targetCandidates, allowedRoutersByOlt, targetKeyFn) {
+function runMatchesForLinkedOlts(
+    onuCandidates,
+    targetCandidates,
+    allowedRoutersByOlt,
+    targetKeyFn
+) {
     const byOlt = new Map();
+
     onuCandidates.forEach(onu => {
-        if (!byOlt.has(onu.oltId)) byOlt.set(onu.oltId, []);
+        if (!byOlt.has(onu.oltId)) {
+            byOlt.set(onu.oltId, []);
+        }
+
         byOlt.get(onu.oltId).push(onu);
     });
 
     const matches = [];
+
     for (const [oltId, onus] of byOlt.entries()) {
         const allowed = allowedRoutersByOlt.get(oltId);
-        if (!allowed || allowed.size === 0) continue;
-        matches.push(...runAllTiers(onus, targetCandidates.filter(target => allowed.has(target.routerId)), targetKeyFn));
+
+        if (!allowed || allowed.size === 0) {
+            continue;
+        }
+
+        matches.push(
+            ...runAllTiers(
+                onus,
+                targetCandidates.filter(target => allowed.has(target.routerId)),
+                targetKeyFn
+            )
+        );
     }
+
     return matches;
 }
 
@@ -128,13 +154,23 @@ function runExactPass(onuPool, targetPool, targetKeyFn) {
     const targetByMac = new Map();
 
     for (const onu of onuPool) {
-        if (!onuByMac.has(onu.mac)) onuByMac.set(onu.mac, new Set());
-        onuByMac.get(onu.mac).add(keyOf(onu.oltId, onu.onuIndex));
+        if (!onuByMac.has(onu.mac)) {
+            onuByMac.set(onu.mac, new Set());
+        }
+
+        onuByMac.get(onu.mac).add(
+            keyOf(onu.oltId, onu.onuIndex)
+        );
     }
 
     for (const target of targetPool) {
-        if (!targetByMac.has(target.mac)) targetByMac.set(target.mac, new Set());
-        targetByMac.get(target.mac).add(targetKeyFn(target));
+        if (!targetByMac.has(target.mac)) {
+            targetByMac.set(target.mac, new Set());
+        }
+
+        targetByMac.get(target.mac).add(
+            targetKeyFn(target)
+        );
     }
 
     const matches = [];
@@ -143,18 +179,30 @@ function runExactPass(onuPool, targetPool, targetKeyFn) {
 
     for (const [mac, onuKeys] of onuByMac.entries()) {
         const targetKeys = targetByMac.get(mac);
-        if (!targetKeys) continue;
+
+        if (!targetKeys) {
+            continue;
+        }
 
         if (onuKeys.size === 1 && targetKeys.size === 1) {
             const [onuKey] = onuKeys;
             const [targetKey] = targetKeys;
-            const onu = onuPool.find(o => keyOf(o.oltId, o.onuIndex) === onuKey);
-            const target = targetPool.find(t => targetKeyFn(t) === targetKey);
+
+            const onu = onuPool.find(
+                o => keyOf(o.oltId, o.onuIndex) === onuKey
+            );
+
+            const target = targetPool.find(
+                t => targetKeyFn(t) === targetKey
+            );
 
             matches.push({
                 onu,
                 target,
-                macSource: onu.origin === 'cdata' ? 'cdata_mac_table' : 'hsgq_exact',
+                macSource:
+                    onu.origin === 'cdata'
+                        ? 'cdata_mac_table'
+                        : 'hsgq_exact',
                 macConfidence: 'exact'
             });
 
@@ -163,21 +211,47 @@ function runExactPass(onuPool, targetPool, targetKeyFn) {
         }
     }
 
-    const remainingOnus = onuPool.filter(o => !matchedOnuKeys.has(keyOf(o.oltId, o.onuIndex)));
-    const remainingTargets = targetPool.filter(t => !matchedTargetKeys.has(targetKeyFn(t)));
+    const remainingOnus = onuPool.filter(
+        o => !matchedOnuKeys.has(
+            keyOf(o.oltId, o.onuIndex)
+        )
+    );
 
-    return { matches, remainingOnus, remainingTargets };
+    const remainingTargets = targetPool.filter(
+        t => !matchedTargetKeys.has(
+            targetKeyFn(t)
+        )
+    );
+
+    return {
+        matches,
+        remainingOnus,
+        remainingTargets
+    };
 }
 
-function runHsgqFuzzyTier(onuPool, targetPool, targetKeyFn, tierFn, macSource) {
+function runHsgqFuzzyTier(
+    onuPool,
+    targetPool,
+    targetKeyFn,
+    tierFn,
+    macSource
+) {
     const candidates = [];
 
     for (const onu of onuPool) {
-        if (onu.origin !== 'hsgq') continue;
+        if (onu.origin !== 'hsgq') {
+            continue;
+        }
 
         for (const target of targetPool) {
-            if (prefix5(onu.mac) !== prefix5(target.mac)) continue;
-            if (!tierFn(lastByte(onu.mac), lastByte(target.mac))) continue;
+            if (prefix5(onu.mac) !== prefix5(target.mac)) {
+                continue;
+            }
+
+            if (!tierFn(lastByte(onu.mac), lastByte(target.mac))) {
+                continue;
+            }
 
             candidates.push({ onu, target });
         }
@@ -190,8 +264,15 @@ function runHsgqFuzzyTier(onuPool, targetPool, targetKeyFn, tierFn, macSource) {
         const onuKey = keyOf(onu.oltId, onu.onuIndex);
         const targetKey = targetKeyFn(target);
 
-        onuCounts.set(onuKey, (onuCounts.get(onuKey) || 0) + 1);
-        targetCounts.set(targetKey, (targetCounts.get(targetKey) || 0) + 1);
+        onuCounts.set(
+            onuKey,
+            (onuCounts.get(onuKey) || 0) + 1
+        );
+
+        targetCounts.set(
+            targetKey,
+            (targetCounts.get(targetKey) || 0) + 1
+        );
     }
 
     const matches = [];
@@ -202,21 +283,47 @@ function runHsgqFuzzyTier(onuPool, targetPool, targetKeyFn, tierFn, macSource) {
         const onuKey = keyOf(onu.oltId, onu.onuIndex);
         const targetKey = targetKeyFn(target);
 
-        if (onuCounts.get(onuKey) === 1 && targetCounts.get(targetKey) === 1) {
-            matches.push({ onu, target, macSource, macConfidence: 'inferred' });
+        if (
+            onuCounts.get(onuKey) === 1 &&
+            targetCounts.get(targetKey) === 1
+        ) {
+            matches.push({
+                onu,
+                target,
+                macSource,
+                macConfidence: 'inferred'
+            });
+
             matchedOnuKeys.add(onuKey);
             matchedTargetKeys.add(targetKey);
         }
     }
 
-    const remainingOnus = onuPool.filter(o => !matchedOnuKeys.has(keyOf(o.oltId, o.onuIndex)));
-    const remainingTargets = targetPool.filter(t => !matchedTargetKeys.has(targetKeyFn(t)));
+    const remainingOnus = onuPool.filter(
+        o => !matchedOnuKeys.has(
+            keyOf(o.oltId, o.onuIndex)
+        )
+    );
 
-    return { matches, remainingOnus, remainingTargets };
+    const remainingTargets = targetPool.filter(
+        t => !matchedTargetKeys.has(
+            targetKeyFn(t)
+        )
+    );
+
+    return {
+        matches,
+        remainingOnus,
+        remainingTargets
+    };
 }
 
 function runAllTiers(onuPool, targetPool, targetKeyFn) {
-    const exactPass = runExactPass(onuPool, targetPool, targetKeyFn);
+    const exactPass = runExactPass(
+        onuPool,
+        targetPool,
+        targetKeyFn
+    );
 
     const tier2Pass = runHsgqFuzzyTier(
         exactPass.remainingOnus,
@@ -234,7 +341,11 @@ function runAllTiers(onuPool, targetPool, targetKeyFn) {
         'hsgq_last_char_diff1'
     );
 
-    return [...exactPass.matches, ...tier2Pass.matches, ...tier3Pass.matches];
+    return [
+        ...exactPass.matches,
+        ...tier2Pass.matches,
+        ...tier3Pass.matches
+    ];
 }
 
 async function applyPppoeMatches(matches) {
@@ -244,7 +355,15 @@ async function applyPppoeMatches(matches) {
     for (const m of matches) {
         try {
             const result = await pool.query(`
-                INSERT INTO onus (olt_id, onu_index, pppoe_router_id, pppoe_username, pppoe_mac_source, pppoe_mac_confidence, pppoe_mac_updated_at)
+                INSERT INTO onus (
+                    olt_id,
+                    onu_index,
+                    pppoe_router_id,
+                    pppoe_username,
+                    pppoe_mac_source,
+                    pppoe_mac_confidence,
+                    pppoe_mac_updated_at
+                )
                 VALUES ($1, $2, $3, $4, $5, $6, now())
                 ON CONFLICT (olt_id, onu_index) DO UPDATE SET
                     pppoe_router_id = EXCLUDED.pppoe_router_id,
@@ -254,11 +373,21 @@ async function applyPppoeMatches(matches) {
                     pppoe_mac_updated_at = EXCLUDED.pppoe_mac_updated_at,
                     updated_at = now()
                 WHERE onus.pppoe_mac_source IS DISTINCT FROM 'manual'
-            `, [m.onu.oltId, m.onu.onuIndex, m.target.routerId, m.target.username, m.macSource, m.macConfidence]);
+            `, [
+                m.onu.oltId,
+                m.onu.onuIndex,
+                m.target.routerId,
+                m.target.username,
+                m.macSource,
+                m.macConfidence
+            ]);
 
             result.rowCount > 0 ? applied++ : skipped++;
         } catch (err) {
-            logger.error('ONU-MATCH', `Failed to apply PPPoE match (olt_id=${m.onu.oltId}, onu_index=${m.onu.onuIndex}): ${err.message}`);
+            logger.error(
+                'ONU-MATCH',
+                `Failed to apply PPPoE match (olt_id=${m.onu.oltId}, onu_index=${m.onu.onuIndex}): ${err.message}`
+            );
         }
     }
 
@@ -272,21 +401,38 @@ async function applyArpMatches(matches) {
     for (const m of matches) {
         try {
             const result = await pool.query(`
-                INSERT INTO onus (olt_id, onu_index, arp_router_id, arp_ip, arp_mac_source, arp_mac_confidence, arp_updated_at)
+                INSERT INTO onus (
+                    olt_id,
+                    onu_index,
+                    arp_router_id,
+                    arp_ip,
+                    arp_mac_source,
+                    arp_mac_confidence,
+                    arp_updated_at
+                )
                 VALUES ($1, $2, $3, $4, $5, $6, now())
                 ON CONFLICT (olt_id, onu_index) DO UPDATE SET
                     arp_router_id = EXCLUDED.arp_router_id,
                     arp_ip = EXCLUDED.arp_ip,
                     arp_mac_source = EXCLUDED.arp_mac_source,
                     arp_mac_confidence = EXCLUDED.arp_mac_confidence,
-                    arp_updated_at = EXCLUDED.arp_updated_at,
-                    updated_at = now()
+                    arp_updated_at = now()
                 WHERE onus.arp_mac_source IS DISTINCT FROM 'manual'
-            `, [m.onu.oltId, m.onu.onuIndex, m.target.routerId, m.target.ip, m.macSource, m.macConfidence]);
+            `, [
+                m.onu.oltId,
+                m.onu.onuIndex,
+                m.target.routerId,
+                m.target.ip,
+                m.macSource,
+                m.macConfidence
+            ]);
 
             result.rowCount > 0 ? applied++ : skipped++;
         } catch (err) {
-            logger.error('ONU-MATCH', `Failed to apply ARP match (olt_id=${m.onu.oltId}, onu_index=${m.onu.onuIndex}): ${err.message}`);
+            logger.error(
+                'ONU-MATCH',
+                `Failed to apply ARP match (olt_id=${m.onu.oltId}, onu_index=${m.onu.onuIndex}): ${err.message}`
+            );
         }
     }
 
@@ -298,19 +444,29 @@ async function runMatching() {
     const allowedRoutersByOlt = await fetchAllowedRoutersByOlt();
 
     const pppoeCandidates = await fetchPppoeCandidates();
-    const pppoeMatches = runMatchesForLinkedOlts(onuCandidates, pppoeCandidates, allowedRoutersByOlt, t => keyOf(t.routerId, t.username));
+
+    const pppoeMatches = runMatchesForLinkedOlts(
+        onuCandidates,
+        pppoeCandidates,
+        allowedRoutersByOlt,
+        t => keyOf(t.routerId, t.username)
+    );
 
     const arpCandidates = await fetchArpCandidates();
-    const arpMatches = runMatchesForLinkedOlts(onuCandidates, arpCandidates, allowedRoutersByOlt, t => keyOf(t.routerId, t.ip));
+
+    const arpMatches = runMatchesForLinkedOlts(
+        onuCandidates,
+        arpCandidates,
+        allowedRoutersByOlt,
+        t => keyOf(t.routerId, t.ip)
+    );
 
     if (pppoeMatches.length > 0) {
-        const { applied, skipped } = await applyPppoeMatches(pppoeMatches);
-        logger.info('ONU-MATCH', `PPPoE matching run: ${applied} applied, ${skipped} skipped (manual override present).`);
+        await applyPppoeMatches(pppoeMatches);
     }
 
     if (arpMatches.length > 0) {
-        const { applied, skipped } = await applyArpMatches(arpMatches);
-        logger.info('ONU-MATCH', `ARP matching run: ${applied} applied, ${skipped} skipped (manual override present).`);
+        await applyArpMatches(arpMatches);
     }
 }
 
@@ -318,10 +474,15 @@ async function safeRunMatching() {
     try {
         await runMatching();
     } catch (err) {
-        logger.error('ONU-MATCH', `Matching run failed: ${err.message}`);
+        logger.error(
+            'ONU-MATCH',
+            `Matching run failed: ${err.message}`
+        );
     }
 }
 
 setInterval(safeRunMatching, MATCH_INTERVAL_MS).unref();
 
-module.exports = { runMatching: safeRunMatching };
+module.exports = {
+    runMatching: safeRunMatching
+};

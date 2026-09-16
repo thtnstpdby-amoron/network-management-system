@@ -34,11 +34,9 @@ export function renderOnuPppoePage({ appView, routerId: oltId, onuIndex }) {
         <div class="container flex-col w-fill">
             <button id="btn-back-onu" class="btn btn-muted w-hug mb-md">&lt; Back to ONU</button>
 
-            ${canManagePppoe ? `
-                <div class="wrapper justify-content flex-row mb-md">
-                    <h4 class="text-mono">PPPoE Client</h4>
-                </div>
-            ` : ''}
+            <div class="wrapper justify-content flex-row mb-md">
+                <h4 class="text-mono">PPPoE Client</h4>
+            </div>
 
             <div id="pppoe-client-error" class="auth-error" role="alert"></div>
             <div id="pppoe-client-body"></div>
