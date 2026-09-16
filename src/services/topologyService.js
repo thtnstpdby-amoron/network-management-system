@@ -213,14 +213,11 @@ async function bulkAssignOnusToOdp(oltId, onuIndexes, odpId) {
     return result.rows;
 }
 
-// Links (or, passing both as null, unlinks) an ONU to a PPPoE secret
-// living on a given router. This only records the association -- it
-// doesn't touch the router itself (see pppoeCommands.js for that).
 async function setOnuPppoeLink(oltId, onuIndex, { routerId = null, username = null } = {}) {
     const result = await pool.query(
         `
         INSERT INTO onus (olt_id, onu_index, pppoe_router_id, pppoe_username, pppoe_mac_source, pppoe_mac_confidence, pppoe_mac_updated_at)
-        VALUES ($1, $2, $3, $4, CASE WHEN $3 IS NULL THEN NULL ELSE 'manual' END, CASE WHEN $3 IS NULL THEN NULL ELSE 'manual' END, CASE WHEN $3 IS NULL THEN NULL ELSE now() END)
+        VALUES ($1, $2, $3, $4, CASE WHEN $3::text IS NULL THEN NULL ELSE 'manual' END, CASE WHEN $3::text IS NULL THEN NULL ELSE 'manual' END, CASE WHEN $3::text IS NULL THEN NULL ELSE now() END)
         ON CONFLICT (olt_id, onu_index)
         DO UPDATE SET pppoe_router_id = EXCLUDED.pppoe_router_id, pppoe_username = EXCLUDED.pppoe_username,
                       pppoe_mac_source = EXCLUDED.pppoe_mac_source, pppoe_mac_confidence = EXCLUDED.pppoe_mac_confidence,
@@ -236,7 +233,7 @@ async function setOnuArpLink(oltId, onuIndex, { routerId = null, ip = null } = {
     const result = await pool.query(
         `
         INSERT INTO onus (olt_id, onu_index, arp_router_id, arp_ip, arp_mac_source, arp_mac_confidence, arp_updated_at)
-        VALUES ($1, $2, $3, $4, CASE WHEN $3 IS NULL THEN NULL ELSE 'manual' END, CASE WHEN $3 IS NULL THEN NULL ELSE 'manual' END, CASE WHEN $3 IS NULL THEN NULL ELSE now() END)
+        VALUES ($1, $2, $3, $4, CASE WHEN $3::text IS NULL THEN NULL ELSE 'manual' END, CASE WHEN $3::text IS NULL THEN NULL ELSE 'manual' END, CASE WHEN $3::text IS NULL THEN NULL ELSE now() END)    
         ON CONFLICT (olt_id, onu_index)
         DO UPDATE SET arp_router_id = EXCLUDED.arp_router_id, arp_ip = EXCLUDED.arp_ip,
                       arp_mac_source = EXCLUDED.arp_mac_source, arp_mac_confidence = EXCLUDED.arp_mac_confidence,
