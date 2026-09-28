@@ -1,7 +1,7 @@
 const logger = require('../utils/logger.js');
 const { pool } = require('../db/pool.js');
 
-let sessionBuffer = [];
+let sessionBuffer = new Map();
 
 const MAX_BUFFER_SIZE = 5000;
 
@@ -16,9 +16,16 @@ function queuePppoeSessions(routerId, sessions) {
     const now = new Date();
 
     sessions.forEach(session => {
-        sessionBuffer.push({
+        const username = stripInvalidBytes(session['name'] ?? null);
+
+        if (!username) {
+            logger.warn('ROUTER-DB', `PPPoE session skipped (router_id=${routerId}): missing username.`);
+            return;
+        }
+
+        sessionBuffer.set(`${routerId}::${username}`, {
             router_id: routerId,
-            username: stripInvalidBytes(session['name'] ?? null),
+            username,
             mac: stripInvalidBytes(session['caller-id'] ?? null),
             ip_address: stripInvalidBytes(session['address'] ?? null),
             uptime: stripInvalidBytes(session['uptime'] ?? null),
@@ -26,16 +33,17 @@ function queuePppoeSessions(routerId, sessions) {
         });
     });
 
-    if (sessionBuffer.length > MAX_BUFFER_SIZE) {
-        const dropped = sessionBuffer.length - MAX_BUFFER_SIZE;
-        logger.error('ROUTER-DB', `PPPoE buffer exceeded ${MAX_BUFFER_SIZE}, dropping oldest ${dropped} rows.`);
-        sessionBuffer = sessionBuffer.slice(dropped);
+    if (sessionBuffer.size > MAX_BUFFER_SIZE) {
+        const overflow = sessionBuffer.size - MAX_BUFFER_SIZE;
+        const oldestKeys = Array.from(sessionBuffer.keys()).slice(0, overflow);
+        oldestKeys.forEach(key => sessionBuffer.delete(key));
+        logger.error('ROUTER-DB', `PPPoE buffer exceeded ${MAX_BUFFER_SIZE}, dropping oldest ${overflow} entries.`);
     }
 }
 
 const COLUMNS = ['router_id', 'username', 'mac', 'ip_address', 'uptime', 'recorded_at'];
 
-function buildInsert(rows) {
+function buildUpsert(rows) {
     const values = [];
     const placeholders = rows.map((m, i) => {
         const base = i * COLUMNS.length;
@@ -45,17 +53,22 @@ function buildInsert(rows) {
     }).join(', ');
 
     return {
-        text: `INSERT INTO pppoe_sessions (${COLUMNS.join(', ')}) VALUES ${placeholders}`,
+        text: `INSERT INTO pppoe_sessions (${COLUMNS.join(', ')}) VALUES ${placeholders}
+            ON CONFLICT (router_id, username) DO UPDATE SET
+                mac = EXCLUDED.mac,
+                ip_address = EXCLUDED.ip_address,
+                uptime = EXCLUDED.uptime,
+                recorded_at = EXCLUDED.recorded_at`,
         values,
     };
 }
 
-async function insertOneByOne(rows) {
+async function upsertOneByOne(rows) {
     let succeeded = 0;
     let failed = 0;
 
     for (const row of rows) {
-        const { text, values } = buildInsert([row]);
+        const { text, values } = buildUpsert([row]);
         try {
             await pool.query(text, values);
             succeeded++;
@@ -65,27 +78,27 @@ async function insertOneByOne(rows) {
         }
     }
 
-    logger.warn('ROUTER-DB', `PPPoE per-row fallback finished: ${succeeded} inserted, ${failed} rejected.`);
+    logger.warn('ROUTER-DB', `PPPoE per-row fallback finished: ${succeeded} upserted, ${failed} rejected.`);
 }
 
 async function flushPppoeSessions(batch) {
     if (batch.length === 0) return;
 
-    const { text, values } = buildInsert(batch);
+    const { text, values } = buildUpsert(batch);
 
     try {
         await pool.query(text, values);
     } catch (err) {
-        logger.error('ROUTER-DB', `PPPoE batch insert failed (${batch.length} rows): ${err.message}. Falling back to per-row insert.`);
-        await insertOneByOne(batch);
+        logger.error('ROUTER-DB', `PPPoE batch upsert failed (${batch.length} rows): ${err.message}. Falling back to per-row upsert.`);
+        await upsertOneByOne(batch);
     }
 }
 
 async function flush() {
-    if (sessionBuffer.length === 0) return;
+    if (sessionBuffer.size === 0) return;
 
-    const batch = sessionBuffer;
-    sessionBuffer = [];
+    const batch = Array.from(sessionBuffer.values());
+    sessionBuffer = new Map();
 
     await flushPppoeSessions(batch);
 }

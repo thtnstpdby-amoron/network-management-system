@@ -548,12 +548,39 @@ cmd_update() {
     echo "$latest_tag" > "${INSTALL_DIR}/VERSION"
 
     echo
+    echo "Restoring device and OLT data from previous version..."
+
+    mkdir -p "${INSTALL_DIR}/src/data"
+
+    if [[ -d "${INSTALL_DIR}.previous/src/data" ]]; then
+        cp -a \
+            "${INSTALL_DIR}.previous/src/data/." \
+            "${INSTALL_DIR}/src/data/"
+    fi
+
+    echo
     echo "Installing dependencies..."
 
     cd "$INSTALL_DIR"
 
     if ! npm ci --omit=dev; then
         echo "Dependency installation failed." >&2
+        echo "Run 'nms rollback' to restore the previous version." >&2
+        exit 1
+    fi
+
+    echo
+    echo "Applying database schema..."
+
+    if ! PGPASSWORD="$DB_PASSWORD" psql \
+        -v ON_ERROR_STOP=1 \
+        -h "$DB_HOST" \
+        -p "$DB_PORT" \
+        -U "$DB_USER" \
+        -d "$DB_NAME" \
+        -f "${INSTALL_DIR}/src/db/schema.sql"
+    then
+        echo "Schema migration failed." >&2
         echo "Run 'nms rollback' to restore the previous version." >&2
         exit 1
     fi

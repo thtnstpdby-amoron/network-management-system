@@ -1,7 +1,7 @@
 const logger = require('../utils/logger.js');
 const { pool } = require('../db/pool.js');
 
-let arpBuffer = [];
+let arpBuffer = new Map();
 
 const MAX_BUFFER_SIZE = 5000;
 
@@ -20,9 +20,16 @@ function queueArpEntries(routerId, entries) {
     const now = new Date();
 
     entries.forEach(entry => {
-        arpBuffer.push({
+        const ipAddress = stripInvalidBytes(entry['address'] ?? null);
+
+        if (!ipAddress) {
+            logger.warn('ROUTER-DB', `ARP entry skipped (router_id=${routerId}): missing ip_address.`);
+            return;
+        }
+
+        arpBuffer.set(`${routerId}::${ipAddress}`, {
             router_id: routerId,
-            ip_address: stripInvalidBytes(entry['address'] ?? null),
+            ip_address: ipAddress,
             mac: stripInvalidBytes(entry['mac-address'] ?? null),
             interface_name: stripInvalidBytes(entry['interface'] ?? null),
             is_dynamic: toBool(entry['dynamic']),
@@ -31,16 +38,17 @@ function queueArpEntries(routerId, entries) {
         });
     });
 
-    if (arpBuffer.length > MAX_BUFFER_SIZE) {
-        const dropped = arpBuffer.length - MAX_BUFFER_SIZE;
-        logger.error('ROUTER-DB', `ARP buffer exceeded ${MAX_BUFFER_SIZE}, dropping oldest ${dropped} rows.`);
-        arpBuffer = arpBuffer.slice(dropped);
+    if (arpBuffer.size > MAX_BUFFER_SIZE) {
+        const overflow = arpBuffer.size - MAX_BUFFER_SIZE;
+        const oldestKeys = Array.from(arpBuffer.keys()).slice(0, overflow);
+        oldestKeys.forEach(key => arpBuffer.delete(key));
+        logger.error('ROUTER-DB', `ARP buffer exceeded ${MAX_BUFFER_SIZE}, dropping oldest ${overflow} entries.`);
     }
 }
 
 const COLUMNS = ['router_id', 'ip_address', 'mac', 'interface_name', 'is_dynamic', 'is_complete', 'recorded_at'];
 
-function buildInsert(rows) {
+function buildUpsert(rows) {
     const values = [];
     const placeholders = rows.map((m, i) => {
         const base = i * COLUMNS.length;
@@ -50,17 +58,23 @@ function buildInsert(rows) {
     }).join(', ');
 
     return {
-        text: `INSERT INTO arp_entries (${COLUMNS.join(', ')}) VALUES ${placeholders}`,
+        text: `INSERT INTO arp_entries (${COLUMNS.join(', ')}) VALUES ${placeholders}
+            ON CONFLICT (router_id, ip_address) DO UPDATE SET
+                mac = EXCLUDED.mac,
+                interface_name = EXCLUDED.interface_name,
+                is_dynamic = EXCLUDED.is_dynamic,
+                is_complete = EXCLUDED.is_complete,
+                recorded_at = EXCLUDED.recorded_at`,
         values,
     };
 }
 
-async function insertOneByOne(rows) {
+async function upsertOneByOne(rows) {
     let succeeded = 0;
     let failed = 0;
 
     for (const row of rows) {
-        const { text, values } = buildInsert([row]);
+        const { text, values } = buildUpsert([row]);
         try {
             await pool.query(text, values);
             succeeded++;
@@ -70,27 +84,27 @@ async function insertOneByOne(rows) {
         }
     }
 
-    logger.warn('ROUTER-DB', `ARP per-row fallback finished: ${succeeded} inserted, ${failed} rejected.`);
+    logger.warn('ROUTER-DB', `ARP per-row fallback finished: ${succeeded} upserted, ${failed} rejected.`);
 }
 
 async function flushArpEntries(batch) {
     if (batch.length === 0) return;
 
-    const { text, values } = buildInsert(batch);
+    const { text, values } = buildUpsert(batch);
 
     try {
         await pool.query(text, values);
     } catch (err) {
-        logger.error('ROUTER-DB', `ARP batch insert failed (${batch.length} rows): ${err.message}. Falling back to per-row insert.`);
-        await insertOneByOne(batch);
+        logger.error('ROUTER-DB', `ARP batch upsert failed (${batch.length} rows): ${err.message}. Falling back to per-row upsert.`);
+        await upsertOneByOne(batch);
     }
 }
 
 async function flush() {
-    if (arpBuffer.length === 0) return;
+    if (arpBuffer.size === 0) return;
 
-    const batch = arpBuffer;
-    arpBuffer = [];
+    const batch = Array.from(arpBuffer.values());
+    arpBuffer = new Map();
 
     await flushArpEntries(batch);
 }

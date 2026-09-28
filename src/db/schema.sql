@@ -353,6 +353,25 @@ CREATE INDEX IF NOT EXISTS idx_pppoe_sessions_mac
 CREATE INDEX IF NOT EXISTS idx_pppoe_sessions_username
     ON pppoe_sessions (router_id, username, recorded_at);
 
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'pppoe_sessions_router_username_key'
+    ) THEN
+        DELETE FROM pppoe_sessions
+        WHERE username IS NOT NULL
+          AND id NOT IN (
+              SELECT DISTINCT ON (router_id, username) id
+              FROM pppoe_sessions
+              WHERE username IS NOT NULL
+              ORDER BY router_id, username, recorded_at DESC, id DESC
+          );
+
+        ALTER TABLE pppoe_sessions
+            ADD CONSTRAINT pppoe_sessions_router_username_key UNIQUE (router_id, username);
+    END IF;
+END $$;
+
 
 CREATE TABLE IF NOT EXISTS arp_entries (
     id BIGSERIAL PRIMARY KEY,
@@ -373,6 +392,25 @@ CREATE INDEX IF NOT EXISTS idx_arp_entries_mac
 
 CREATE INDEX IF NOT EXISTS idx_arp_entries_static
     ON arp_entries (router_id, mac) WHERE is_dynamic = FALSE;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'arp_entries_router_ip_key'
+    ) THEN
+        DELETE FROM arp_entries
+        WHERE ip_address IS NOT NULL
+          AND id NOT IN (
+              SELECT DISTINCT ON (router_id, ip_address) id
+              FROM arp_entries
+              WHERE ip_address IS NOT NULL
+              ORDER BY router_id, ip_address, recorded_at DESC, id DESC
+          );
+
+        ALTER TABLE arp_entries
+            ADD CONSTRAINT arp_entries_router_ip_key UNIQUE (router_id, ip_address);
+    END IF;
+END $$;
 
 CREATE INDEX IF NOT EXISTS idx_olt_onu_metrics_mac
     ON olt_onu_metrics (mac);
