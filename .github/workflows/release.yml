@@ -32,6 +32,7 @@ jobs:
           cp -r src release/nms/
           cp -r dist release/nms/
           cp -r installer release/nms/
+          cp -r api release/nms/
           cp package.json release/nms/
           cp package-lock.json release/nms/
           cp index.js release/nms/

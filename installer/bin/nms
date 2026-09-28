@@ -91,6 +91,10 @@ cmd_status() {
     systemctl status nms --no-pager -l || true
 
     echo
+    echo "== API service =="
+    systemctl status nms-api --no-pager -l || true
+
+    echo
     echo "== Database connectivity =="
 
     load_env
@@ -114,10 +118,24 @@ cmd_status() {
 }
 
 cmd_logs() {
-    if [[ "${1:-}" == "-f" ]]; then
-        journalctl -u nms -f
+    local unit="nms"
+    local follow=""
+
+    for arg in "$@"; do
+        case "$arg" in
+            api)
+                unit="nms-api"
+                ;;
+            -f)
+                follow="-f"
+                ;;
+        esac
+    done
+
+    if [[ -n "$follow" ]]; then
+        journalctl -u "$unit" -f
     else
-        journalctl -u nms -n 200 --no-pager
+        journalctl -u "$unit" -n 200 --no-pager
     fi
 }
 
@@ -259,6 +277,37 @@ authService.changePassword("${username}", "${password}")
     process.exit(1);
 });
 NODEEOF
+}
+
+cmd_api_key_show() {
+    load_env
+
+    if [[ -z "${INTERNAL_API_KEY:-}" ]]; then
+        echo "INTERNAL_API_KEY is not set in ${ENV_FILE}." >&2
+        exit 1
+    fi
+
+    echo "$INTERNAL_API_KEY"
+}
+
+cmd_api_key_rotate() {
+    load_env
+
+    local new_key
+    new_key=$(openssl rand -hex 32)
+
+    if grep -q '^INTERNAL_API_KEY=' "$ENV_FILE"; then
+        sed -i "s|^INTERNAL_API_KEY=.*|INTERNAL_API_KEY=${new_key}|" "$ENV_FILE"
+    else
+        printf '\nINTERNAL_API_KEY=%s\n' "$new_key" >> "$ENV_FILE"
+    fi
+
+    echo "Restarting nms-api..."
+    systemctl restart nms-api
+
+    echo
+    echo "New API key (save it now, the other program needs updating):"
+    echo "$new_key"
 }
 
 cmd_version() {
@@ -431,6 +480,50 @@ cmd_update_check() {
     fi
 }
 
+restart_service_or_fail() {
+    local unit="$1"
+
+    if ! systemctl restart "$unit"; then
+        echo
+        echo "${unit} failed to restart after update."
+        echo
+        echo "Recent service logs:"
+        echo
+
+        journalctl \
+            -u "$unit" \
+            -n 50 \
+            --no-pager \
+            >&2
+
+        echo
+        echo "Run 'nms rollback' to revert."
+
+        exit 1
+    fi
+
+    sleep 2
+
+    if ! systemctl is-active --quiet "$unit"; then
+        echo
+        echo "${unit} failed to start after update."
+        echo
+        echo "Recent service logs:"
+        echo
+
+        journalctl \
+            -u "$unit" \
+            -n 50 \
+            --no-pager \
+            >&2
+
+        echo
+        echo "Run 'nms rollback' to revert."
+
+        exit 1
+    fi
+}
+
 cmd_update() {
     load_env
 
@@ -533,6 +626,7 @@ cmd_update() {
     echo "Stopping service..."
 
     systemctl stop nms
+    systemctl stop nms-api || true
 
     echo
     echo "Installing release..."
@@ -559,6 +653,27 @@ cmd_update() {
     fi
 
     echo
+    echo "Checking API configuration..."
+
+    if ! grep -q '^API_PORT=' "$ENV_FILE"; then
+        printf '\nAPI_PORT=4001\n' >> "$ENV_FILE"
+    fi
+
+    if ! grep -q '^OLT_LIST_JSON_PATH=' "$ENV_FILE"; then
+        printf 'OLT_LIST_JSON_PATH=%s/src/data/oltlist.json\n' "$INSTALL_DIR" >> "$ENV_FILE"
+    fi
+
+    if ! grep -q '^INTERNAL_API_KEY=' "$ENV_FILE"; then
+        local generated_key
+        generated_key=$(openssl rand -hex 32)
+        printf 'INTERNAL_API_KEY=%s\n' "$generated_key" >> "$ENV_FILE"
+
+        echo
+        echo "Generated a new API key (save it now, the other program needs it):"
+        echo "$generated_key"
+    fi
+
+    echo
     echo "Installing dependencies..."
 
     cd "$INSTALL_DIR"
@@ -568,6 +683,16 @@ cmd_update() {
         echo "Run 'nms rollback' to restore the previous version." >&2
         exit 1
     fi
+
+    cd "$INSTALL_DIR/api"
+
+    if ! npm ci --omit=dev; then
+        echo "API dependency installation failed." >&2
+        echo "Run 'nms rollback' to restore the previous version." >&2
+        exit 1
+    fi
+
+    cd "$INSTALL_DIR"
 
     echo
     echo "Applying database schema..."
@@ -584,6 +709,17 @@ cmd_update() {
         echo "Run 'nms rollback' to restore the previous version." >&2
         exit 1
     fi
+
+    echo
+    echo "Refreshing systemd units..."
+
+    sed "s|__INSTALL_DIR__|${INSTALL_DIR}|g; s|__SERVICE_USER__|${SERVICE_USER}|g" \
+        "${INSTALL_DIR}/installer/systemd/nms.service" \
+        > /etc/systemd/system/nms.service
+
+    sed "s|__INSTALL_DIR__|${INSTALL_DIR}|g; s|__SERVICE_USER__|${SERVICE_USER}|g" \
+        "${INSTALL_DIR}/installer/systemd/nms-api.service" \
+        > /etc/systemd/system/nms-api.service
 
     echo
     echo "Fixing ownership and permissions..."
@@ -607,49 +743,12 @@ cmd_update() {
     chmod 750 "$BACKUP_DIR"
 
     echo
-    echo "Restarting service..."
+    echo "Restarting services..."
 
     systemctl daemon-reload
 
-    if ! systemctl restart nms; then
-        echo
-        echo "Service failed to restart after update."
-        echo
-        echo "Recent service logs:"
-        echo
-
-        journalctl \
-            -u nms \
-            -n 50 \
-            --no-pager \
-            >&2
-
-        echo
-        echo "Run 'nms rollback' to revert."
-
-        exit 1
-    fi
-
-    sleep 2
-
-    if ! systemctl is-active --quiet nms; then
-        echo
-        echo "Service failed to start after update."
-        echo
-        echo "Recent service logs:"
-        echo
-
-        journalctl \
-            -u nms \
-            -n 50 \
-            --no-pager \
-            >&2
-
-        echo
-        echo "Run 'nms rollback' to revert."
-
-        exit 1
-    fi
+    restart_service_or_fail nms
+    restart_service_or_fail nms-api
 
     echo
     echo "Update complete."
@@ -665,6 +764,7 @@ cmd_rollback() {
     echo "Stopping service..."
 
     systemctl stop nms || true
+    systemctl stop nms-api || true
 
     rm -rf "${INSTALL_DIR}.rollback-failed"
 
@@ -691,13 +791,14 @@ cmd_rollback() {
     echo "Starting service..."
 
     systemctl start nms
+    systemctl start nms-api
 
-    if systemctl is-active --quiet nms; then
+    if systemctl is-active --quiet nms && systemctl is-active --quiet nms-api; then
         echo "Rollback successful."
         echo "Current version: $(cmd_version)"
     else
-        echo "Rollback completed but the service still failed to start." >&2
-        journalctl -u nms -n 50 --no-pager >&2
+        echo "Rollback completed but a service still failed to start." >&2
+        journalctl -u nms -u nms-api -n 50 --no-pager >&2
         exit 1
     fi
 }
@@ -718,6 +819,14 @@ cmd_doctor() {
     echo
     echo -n "Service enabled: "
     systemctl is-enabled nms || true
+
+    echo
+    echo -n "API service active: "
+    systemctl is-active nms-api || true
+
+    echo
+    echo -n "API service enabled: "
+    systemctl is-enabled nms-api || true
 
     echo
     echo -n "Install directory: "
@@ -765,6 +874,7 @@ cmd_doctor() {
         "${INSTALL_DIR}/index.js" \
         "${INSTALL_DIR}/package.json" \
         "${INSTALL_DIR}/VERSION" \
+        "${INSTALL_DIR}/api/server.js" \
         "${ENV_FILE}"
     do
         if [[ -f "$file" ]]; then
@@ -785,6 +895,9 @@ cmd_env() {
     echo "DB_USER=${DB_USER:-}"
     echo "DB_PASSWORD=$([ -n "${DB_PASSWORD:-}" ] && echo '********' || echo '(not set)')"
     echo "NMS_DOMAIN=${NMS_DOMAIN:-}"
+    echo "API_PORT=${API_PORT:-}"
+    echo "OLT_LIST_JSON_PATH=${OLT_LIST_JSON_PATH:-}"
+    echo "INTERNAL_API_KEY=$([ -n "${INTERNAL_API_KEY:-}" ] && echo '******** (nms api-key show)' || echo '(not set)')"
 }
 
 cmd_uninstall() {
@@ -800,7 +913,11 @@ cmd_uninstall() {
     systemctl stop nms || true
     systemctl disable nms || true
 
+    systemctl stop nms-api || true
+    systemctl disable nms-api || true
+
     rm -f /etc/systemd/system/nms.service
+    rm -f /etc/systemd/system/nms-api.service
 
     systemctl daemon-reload
 
@@ -835,7 +952,7 @@ nms -- manage this NMS installation
 Commands:
 
   nms status
-  nms logs [-f]
+  nms logs [api] [-f]
 
   nms backup
   nms backup list
@@ -843,6 +960,9 @@ Commands:
 
   nms create-admin
   nms reset-password <username>
+
+  nms api-key show
+  nms api-key rotate
 
   nms version
 
@@ -865,7 +985,7 @@ case "${1:-}" in
 
     logs)
         shift
-        cmd_logs "${1:-}"
+        cmd_logs "$@"
         ;;
 
     backup)
@@ -888,6 +1008,14 @@ case "${1:-}" in
     reset-password)
         shift
         cmd_reset_password "${1:-}"
+        ;;
+
+    api-key)
+        if [[ "${2:-}" == "rotate" ]]; then
+            cmd_api_key_rotate
+        else
+            cmd_api_key_show
+        fi
         ;;
 
     version)

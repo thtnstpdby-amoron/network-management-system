@@ -1,0 +1,23 @@
+[Unit]
+Description=NMS API
+After=network.target postgresql.service nms.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=__SERVICE_USER__
+WorkingDirectory=__INSTALL_DIR__/api
+EnvironmentFile=__INSTALL_DIR__/.env.production
+ExecStart=/usr/bin/node __INSTALL_DIR__/api/server.js
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=nms-api
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=__INSTALL_DIR__
+
+[Install]
+WantedBy=multi-user.target

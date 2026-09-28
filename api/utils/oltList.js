@@ -1,6 +1,6 @@
 const fs = require('fs');
 
-const JSON_PATH = process.env.ONU_LIST_JSON_PATH;
+const JSON_PATH = process.env.OLT_LIST_JSON_PATH;
 
 let cache = {
   mtimeMs: null,
@@ -10,7 +10,7 @@ let cache = {
 function loadIfChanged() {
   if (!JSON_PATH) {
     throw new Error(
-      'ONU_LIST_JSON_PATH is not set in .env — cannot locate oltlist.json'
+      'OLT_LIST_JSON_PATH is not set in .env — cannot locate oltlist.json'
     );
   }
 

@@ -9,7 +9,7 @@ const onusRouter = require('./routes/onus');
 const oltsRouter = require('./routes/olts');
 
 const app = express();
-const PORT = process.env.ONU_API_PORT || 4001;
+const PORT = process.env.API_PORT || 4001;
 
 
 app.get('/health', (req, res) => {
@@ -27,5 +27,5 @@ app.use((req, res) => {
 app.listen(PORT, () => {
   console.log(`[api] listening on port ${PORT}`);
   console.log(`[api] reading env from: ${envPath}`);
-  console.log(`[api] reading OLT list from: ${process.env.ONU_LIST_JSON_PATH || '(not set!)'}`);
+  console.log(`[api] reading OLT list from: ${process.env.OLT_LIST_JSON_PATH || '(not set!)'}`);
 });
