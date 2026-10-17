@@ -550,7 +550,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
             odpEl.textContent = onu.odpName ?? '-';
             odpEl.title = onu.odpName ?? '';
 
-            tr.querySelector('.td-pon').textContent = onu.ponId ?? '-';
+            tr.querySelector('.td-pon').textContent = onu.ponLabel ?? onu.ponId ?? '-';
             tr.querySelector('.td-onu-id').textContent = onu.onuId ?? '-';
             tr.querySelector('.td-serial').textContent = onu.displaySerial ?? '-';
 
@@ -794,7 +794,11 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                 ...new Set(allOnus.map(o => o.ponId).filter(p => p != null))
             ].sort((a, b) => a - b);
 
-            const ponsKey = availablePons.join(',');
+            const ponLabels = new Map(
+                allOnus.filter(o => o.ponId != null).map(o => [o.ponId, o.ponLabel ?? o.ponId])
+            );
+
+            const ponsKey = availablePons.map(p => `${p}:${ponLabels.get(p)}`).join(',');
 
             if (ponFilter._lastPonsKey !== ponsKey) {
                 ponFilter._lastPonsKey = ponsKey;
@@ -803,7 +807,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
 
                 ponFilter.innerHTML =
                     '<option value="all">All PONs</option>' +
-                    availablePons.map(p => `<option value="${p}">PON ${p}</option>`).join('');
+                    availablePons.map(p => `<option value="${p}">PON ${ponLabels.get(p)}</option>`).join('');
 
                 ponFilter.value =
                     availablePons.includes(Number(current))

@@ -10,7 +10,7 @@ const {
     buildIdentity,
     buildStatus,
     buildOptical,
-    scaled
+    opticalValue
 } = require('./oltStatsProcessor.js');
 
 const {
@@ -26,6 +26,35 @@ function oidsForIndex(table, index) {
     return Object.values(table.COLUMNS).map(
         (col) => `${table.BASE}.${col}.${index}${table.INDEX_SUFFIX || ''}`
     );
+}
+
+// Vendor-specific tables (profile.ONU.EXTRA). Returns a lookup of
+// oid -> { index, field, decode } so replies can be mapped back to their row
+// without parsing, which also covers tables that use another index space.
+function extraOidMap(profile, indices) {
+
+    const map = new Map();
+
+    for (const table of profile.ONU.EXTRA || []) {
+
+        for (const index of indices) {
+
+            const tableIndex = table.mapIndex ? table.mapIndex(index) : index;
+
+            if (!tableIndex) {
+                continue;
+            }
+
+            for (const [field, def] of Object.entries(table.FIELDS)) {
+
+                const oid = `${table.BASE}.${def.COLUMN}.${tableIndex}${table.INDEX_SUFFIX || ''}`;
+
+                map.set(oid, { index, field, decode: def.decode });
+            }
+        }
+    }
+
+    return map;
 }
 
 function createPoller(session, profile, scope = 'OLT-POLLER') {
@@ -50,6 +79,20 @@ function createPoller(session, profile, scope = 'OLT-POLLER') {
     let consecutiveFastFailures = 0;
     let lastFastSuccess = null;
 
+    function locationFields(index) {
+
+        const fields = {
+            ponId: profile.getPonId(index),
+            onuId: profile.getOnuId ? profile.getOnuId(index) : null
+        };
+
+        if (typeof profile.getPonLabel === 'function') {
+            fields.ponLabel = profile.getPonLabel(index);
+        }
+
+        return fields;
+    }
+
     async function refreshRows(indices) {
 
         if (!indices || indices.length === 0) {
@@ -66,11 +109,30 @@ function createPoller(session, profile, scope = 'OLT-POLLER') {
             opticalOids.push(...oidsForIndex(profile.ONU.OPTICAL, index));
         }
 
-        const [identityVb, statusVb, opticalVb] = await Promise.all([
+        const extraMap = extraOidMap(profile, indices);
+
+        const [identityVb, statusVb, opticalVb, extraVb] = await Promise.all([
             getOids(session, identityOids),
             getOids(session, statusOids),
-            getOids(session, opticalOids)
+            getOids(session, opticalOids),
+            getOids(session, [...extraMap.keys()])
         ]);
+
+        const extra = {};
+
+        for (const vb of extraVb) {
+
+            const hit = extraMap.get(vb.oid);
+
+            if (!hit) {
+                continue;
+            }
+
+            extra[hit.index] ??= {};
+            extra[hit.index][hit.field] = hit.decode
+                ? hit.decode(vb.value)
+                : vb.value;
+        }
 
         const identity = buildIdentity(
             groupByRow(identityVb, profile.ONU.IDENTITY.BASE, profile),
@@ -93,12 +155,12 @@ function createPoller(session, profile, scope = 'OLT-POLLER') {
 
             rows.set(index, {
                 ...prior,
-                ponId: profile.getPonId(index),
-                onuId: profile.getOnuId ? profile.getOnuId(index) : null,
+                ...locationFields(index),
                 index,
                 ...(identity[index] || {}),
                 ...(status[index] || {}),
-                ...(optical[index] || {})
+                ...(optical[index] || {}),
+                ...(extra[index] || {})
             });
         }
     }
@@ -151,8 +213,7 @@ function createPoller(session, profile, scope = 'OLT-POLLER') {
                 newIndices.push(index);
 
                 rows.set(index, {
-                    ponId: profile.getPonId(index),
-                    onuId: profile.getOnuId ? profile.getOnuId(index) : null,
+                    ...locationFields(index),
                     index,
                     statusCode: code,
                     status,
@@ -192,11 +253,11 @@ function createPoller(session, profile, scope = 'OLT-POLLER') {
                 }
 
                 if (opticalTable.COLUMNS.RX_POWER in cols) {
-                    row.rxPowerDbm = scaled(cols[opticalTable.COLUMNS.RX_POWER], 100);
+                    row.rxPowerDbm = opticalValue(profile, 'RX_POWER', cols[opticalTable.COLUMNS.RX_POWER]);
                 }
 
                 if (opticalTable.COLUMNS.TX_POWER in cols) {
-                    row.txPowerDbm = scaled(cols[opticalTable.COLUMNS.TX_POWER], 100);
+                    row.txPowerDbm = opticalValue(profile, 'TX_POWER', cols[opticalTable.COLUMNS.TX_POWER]);
                 }
             }
         }

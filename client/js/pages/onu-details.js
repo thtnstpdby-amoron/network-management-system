@@ -310,7 +310,7 @@ export function renderOnuDetailsPage({
             onu.vendor ?? '-';
 
         document.getElementById('onu-pon').textContent =
-            onu.ponId ?? '-';
+            onu.ponLabel ?? onu.ponId ?? '-';
 
         document.getElementById('onu-id').textContent =
             onu.onuId ?? '-';

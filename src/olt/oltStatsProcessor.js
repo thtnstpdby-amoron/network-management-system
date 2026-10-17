@@ -34,11 +34,14 @@ function groupByRow(varbinds, baseOid, profile) {
 
         let row = parts.join('.');
 
+        const opticalSuffix = profile.ONU.OPTICAL.INDEX_SUFFIX ?? '.0.0';
+
         if (
             baseOid === profile.ONU.OPTICAL.BASE &&
-            row.endsWith('.0.0')
+            opticalSuffix &&
+            row.endsWith(opticalSuffix)
         ) {
-            row = row.slice(0, -4);
+            row = row.slice(0, -opticalSuffix.length);
         }
 
         rows[row] ??= {};
@@ -119,18 +122,32 @@ function scaled(value, divisor) {
     return n / divisor;
 }
 
+// Vendors may define their own raw->value conversion (convertOptical);
+// the default is the historical raw/100.
+function opticalValue(profile, field, raw) {
+
+    if (typeof profile.convertOptical === 'function') {
+        return profile.convertOptical(field, raw);
+    }
+
+    return scaled(raw, 100);
+}
+
 function buildIdentity(rows, profile) {
 
     const C = profile.ONU.IDENTITY.COLUMNS;
+    const D = profile.ONU.IDENTITY.DECODE || {};
 
     const result = {};
 
     for (const [index, cols] of Object.entries(rows)) {
 
-        const serial = hexString(cols[C.SERIAL]);
+        const serial = D.SERIAL
+            ? D.SERIAL(cols[C.SERIAL])
+            : hexString(cols[C.SERIAL]);
         const vendor = asString(cols[C.VENDOR]);
 
-        result[index] = {
+        const row = {
 
             index,
 
@@ -156,6 +173,10 @@ function buildIdentity(rows, profile) {
                 cols[C.LAST_OFFLINE_REASON]
             )
         };
+
+        result[index] = typeof profile.finalizeIdentity === 'function'
+            ? profile.finalizeIdentity(row)
+            : row;
     }
 
     return result;
@@ -200,35 +221,15 @@ function buildOptical(rows, profile) {
 
         result[index] = {
 
-            rxPowerDbm:
-                scaled(
-                    cols[C.RX_POWER],
-                    100
-                ),
+            rxPowerDbm: opticalValue(profile, 'RX_POWER', cols[C.RX_POWER]),
 
-            txPowerDbm:
-                scaled(
-                    cols[C.TX_POWER],
-                    100
-                ),
+            txPowerDbm: opticalValue(profile, 'TX_POWER', cols[C.TX_POWER]),
 
-            biasCurrentmA:
-                scaled(
-                    cols[C.BIAS_CURRENT],
-                    100
-                ),
+            biasCurrentmA: opticalValue(profile, 'BIAS_CURRENT', cols[C.BIAS_CURRENT]),
 
-            voltageV:
-                scaled(
-                    cols[C.VOLTAGE],
-                    100
-                ),
+            voltageV: opticalValue(profile, 'VOLTAGE', cols[C.VOLTAGE]),
 
-            temperatureC:
-                scaled(
-                    cols[C.TEMPERATURE],
-                    100
-                )
+            temperatureC: opticalValue(profile, 'TEMPERATURE', cols[C.TEMPERATURE])
         };
     }
 
@@ -361,6 +362,8 @@ module.exports = {
     buildStatus,
 
     buildOptical,
+
+    opticalValue,
 
     scaled
 };

@@ -63,6 +63,7 @@ function oltFormFields(olt = {}) {
                 { value: 'hsgq', label: 'HSGQ' },
                 { value: 'hsairpo', label: 'HSAIRPO' },
                 { value: 'hioso', label: 'HiOSO' },
+                { value: 'zte300', label: 'ZTE C300' },
             ],
         },
     ];
@@ -146,6 +147,7 @@ async function openEditOltWindow(olt) {
                     <option value="hsgq">HSGQ</option>
                     <option value="hsairpo">HSAIRPO</option>
                     <option value="hioso">HiOSO</option>
+                    <option value="zte300">ZTE C300</option>
                 </select>
             </div>
 
