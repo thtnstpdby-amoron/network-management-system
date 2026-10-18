@@ -99,12 +99,15 @@ function decodeNumber(value) {
 
 module.exports = {
 
+    // SSH/CLI driver used by the configuration module (src/olt/ssh).
+    cli: require('../ssh/zteCli.js'),
+
     ONU: {
         IDENTITY: {
             BASE: '1.3.6.1.4.1.3902.1082.500.10.2.3.3.1',
             INDEX_SUFFIX: '',
             COLUMNS: {
-                NAME: '3',
+                NAME: '2',
                 SERIAL: '18'
             },
             DECODE: {

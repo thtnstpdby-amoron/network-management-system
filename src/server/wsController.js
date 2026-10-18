@@ -12,6 +12,7 @@ const ADMIN_ONLY_ACTIONS = new Set([
     'add-pppoe', 'edit-pppoe', 'remove-pppoe', 'enable-pppoe', 'disable-pppoe', 'kick-pppoe',
     'edit-interface',
     'add-olt', 'delete-olt', 'edit-olt', 'get-olt-credentials', 'connect-olt', 'disconnect-olt',
+    'olt-ssh-test', 'olt-get-cards', 'olt-get-uncfg', 'olt-get-pon-onus', 'olt-get-onu-config',
 ]);
 
 const LIST_AFFECTING_ROUTER_ACTIONS = new Set(['add-router', 'edit-router', 'delete-router']);
@@ -40,6 +41,9 @@ function categorizeAction(action) {
     if (/^(add|edit|delete|connect|disconnect)-olt$|^get-olt-credentials$/.test(action)) {
         return 'OLT';
     }
+    if (/^olt-/.test(action)) {
+        return 'OLT';
+    }
     if (/pppoe|ppp-profile|ppp-active/.test(action)) {
         return 'PPPOE';
     }
@@ -61,6 +65,7 @@ const UNAUDITED_ACTIONS = new Set([
     'get-ip',
     'get-notifications', 'mark-notification-read', 'mark-all-notifications-read',
     'get-router-detail', 'get-olt-detail',
+    'olt-get-cards', 'olt-get-uncfg', 'olt-get-pon-onus', 'olt-get-onu-config',
 ]);
 
 function shouldAudit(action) {
@@ -81,6 +86,9 @@ function resolveTargetDevice(cmd) {
 
     if (action === 'start-device-ping' || action === 'stop-device-ping') {
         return { deviceType: cmd.deviceType === 'olt' ? 'olt' : 'router', deviceId: cmd.id ?? null };
+    }
+    if (cmd.oltId) {
+        return { deviceType: 'olt', deviceId: cmd.oltId };
     }
     if (cmd.routerId) {
         return { deviceType: 'router', deviceId: cmd.routerId };
@@ -205,8 +213,8 @@ module.exports = function(wss, activeConnections, broadcastState, connectToRoute
                             actorUsername: ws.session.username,
                             actorRole: ws.session.role,
 
-                            targetType: cmd.routerId ? 'router' : (cmd.action?.endsWith('-olt') || cmd.action === 'get-olt-credentials' ? 'olt' : null),
-                            targetId: cmd.routerId ?? cmd.id ?? null,
+                            targetType: cmd.routerId ? 'router' : (cmd.oltId || cmd.action?.endsWith('-olt') || cmd.action === 'get-olt-credentials' ? 'olt' : null),
+                            targetId: cmd.routerId ?? cmd.oltId ?? cmd.id ?? null,
 
                             detail: sanitizeForLog(rest)
                         });

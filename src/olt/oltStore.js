@@ -5,7 +5,7 @@ const { encrypt, decrypt, isEncrypted } = require('../utils/crypto.js');
 const { DEFAULT_SNMP_PORT, DEFAULT_SNMP_VERSION } = require('./oltConstants.js');
 const areaService = require('../services/areaService.js');
 const DB_FILE = path.join(__dirname, '../data/oltlist.json');
-const ENCRYPTED_FIELDS = ['ip', 'port', 'community', 'snmpVersion'];
+const ENCRYPTED_FIELDS = ['ip', 'port', 'community', 'snmpVersion', 'sshUsername', 'sshPassword', 'enablePassword', 'sshPort'];
 
 function ensureStoreExists() {
     if (!fs.existsSync(DB_FILE)) {
@@ -25,6 +25,9 @@ function withDecryptedFields(olt) {
         }
         if (result.port !== undefined && result.port !== null) {
             result.port = Number(result.port);
+        }
+        if (result.sshPort !== undefined && result.sshPort !== null && result.sshPort !== '') {
+            result.sshPort = Number(result.sshPort);
         }
         return result;
     } catch (err) {

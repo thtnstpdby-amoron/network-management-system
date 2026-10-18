@@ -121,6 +121,8 @@ export const store = {
             window.dispatchEvent(new CustomEvent('olt-credentials-received', {
                 detail: { id: payload.id, data: payload.data }
             }));
+        } else if (payload.type === 'olt-ssh') {
+            window.dispatchEvent(new CustomEvent('olt-ssh-result', { detail: payload }));
         } else if (payload.type === 'interface-history') {
 
             const rId = payload.routerId ?? this.lastRequestedRouterId;

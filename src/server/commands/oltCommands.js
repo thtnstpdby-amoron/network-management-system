@@ -1,23 +1,37 @@
 const oltStore = require('../../olt/oltStore.js');
 const topologyService = require('../../services/topologyService.js');
+const oltSsh = require('../../olt/ssh/oltSshManager.js');
 const { sendToClient } = require('../broadcast.js');
 
 async function handleAddOlt(cmd, ctx) {
-    const newOlt = await oltStore.addOlt(cmd.data);
+    const data = { ...cmd.data };
+    for (const key of ['sshUsername', 'sshPassword', 'enablePassword', 'sshPort']) {
+        if (data[key] === '' || data[key] === null || data[key] === undefined) delete data[key];
+    }
+
+    const newOlt = await oltStore.addOlt(data);
     ctx.connectToOlt(newOlt);
 }
 
 function handleDeleteOlt(cmd, ctx) {
     oltStore.deleteOlt(cmd.id);
     ctx.disconnectOlt(cmd.id);
+    oltSsh.closeOlt(cmd.id);
 
     topologyService.deleteTopologyForOlt(cmd.id);
 }
 
 async function handleEditOlt(cmd, ctx) {
-    const updated = await oltStore.updateOlt(cmd.id, cmd.data);
+    // Blank secret fields mean "keep the stored value".
+    const data = { ...cmd.data };
+    for (const key of ['sshUsername', 'sshPassword', 'enablePassword', 'sshPort']) {
+        if (data[key] === '' || data[key] === null || data[key] === undefined) delete data[key];
+    }
+
+    const updated = await oltStore.updateOlt(cmd.id, data);
     if (!updated) return;
 
+    oltSsh.closeOlt(cmd.id);
     ctx.disconnectOlt(cmd.id);
     ctx.connectToOlt(updated);
 }
@@ -38,6 +52,11 @@ function handleGetOltCredentials(cmd, ctx) {
             community: olt.community,
             area: olt.area ?? null,
             vendorProfile: olt.vendorProfile ?? null,
+            sshUsername: olt.sshUsername ?? null,
+            sshPort: olt.sshPort ?? null,
+            // Secrets are never sent back to the browser, only whether they exist.
+            hasSshPassword: !!olt.sshPassword,
+            hasEnablePassword: !!olt.enablePassword,
         },
     });
 }

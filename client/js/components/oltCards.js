@@ -66,6 +66,16 @@ function oltFormFields(olt = {}) {
                 { value: 'zte300', label: 'ZTE C300' },
             ],
         },
+        { id: 'o-ssh-user', label: 'SSH Username (ZTE configuration only)', placeholder: 'SSH Username', value: olt.sshUsername },
+        {
+            id: 'o-ssh-pass', label: 'SSH Password', type: 'password',
+            placeholder: olt.hasSshPassword ? 'Leave blank to keep current' : 'SSH Password', value: '',
+        },
+        {
+            id: 'o-ssh-enable', label: 'Enable Password (optional)', type: 'password',
+            placeholder: olt.hasEnablePassword ? 'Leave blank to keep current' : 'Only if the OLT asks for it', value: '',
+        },
+        { id: 'o-ssh-port', label: 'SSH Port', placeholder: 'SSH Port', type: 'number', value: olt.sshPort ?? 22 },
     ];
 }
 
@@ -88,6 +98,10 @@ export function openAddOltWindow() {
                 community: data['o-community'],
                 area: data['o-area'],
                 vendorProfile: data['o-vendor'],
+                sshUsername: data['o-ssh-user'],
+                sshPassword: data['o-ssh-pass'],
+                enablePassword: data['o-ssh-enable'],
+                sshPort: data['o-ssh-port'],
             });
         },
     });
@@ -152,6 +166,36 @@ async function openEditOltWindow(olt) {
             </div>
 
             <div style="margin-top:16px; padding-top:12px; border-top:1px solid var(--border-color);">
+                <div class="text-small text-muted mb-xs">SSH / CLI access (ZTE configuration)</div>
+
+                <div class="input-group mb-sm w-fill">
+                    <label class="text-small text-muted mb-xs" style="display:block;">SSH Username</label>
+                    <input class="input-field w-fill o-ssh-user" value="${escapeAttr(olt.sshUsername)}">
+                </div>
+
+                <div class="input-group mb-sm w-fill">
+                    <label class="text-small text-muted mb-xs" style="display:block;">SSH Password</label>
+                    <input type="password" autocomplete="new-password" class="input-field w-fill o-ssh-pass" placeholder="${olt.hasSshPassword ? 'Leave blank to keep current' : 'SSH Password'}">
+                </div>
+
+                <div class="input-group mb-sm w-fill">
+                    <label class="text-small text-muted mb-xs" style="display:block;">Enable Password (optional)</label>
+                    <input type="password" autocomplete="new-password" class="input-field w-fill o-ssh-enable" placeholder="${olt.hasEnablePassword ? 'Leave blank to keep current' : 'Only if the OLT asks for it'}">
+                </div>
+
+                <div class="input-group mb-sm w-fill">
+                    <label class="text-small text-muted mb-xs" style="display:block;">SSH Port</label>
+                    <input type="number" class="input-field w-fill o-ssh-port" value="${escapeAttr(olt.sshPort ?? 22)}">
+                </div>
+
+                <div class="flex-row" style="gap:12px; align-items:center;">
+                    <button type="button" class="btn btn-muted btn-ssh-test">Test SSH</button>
+                    <span class="text-small text-muted o-ssh-result"></span>
+                </div>
+                <div class="text-small text-muted mt-xs">Test uses the saved credentials. Save first if you changed them.</div>
+            </div>
+
+            <div style="margin-top:16px; padding-top:12px; border-top:1px solid var(--border-color);">
                 <div class="text-small text-muted mb-xs">Routers for automatic matching</div>
                 <div class="text-small text-muted mb-sm">
                     Only selected routers can automatically match this OLT’s ONUs with PPPoE and ARP data.
@@ -207,7 +251,25 @@ async function openEditOltWindow(olt) {
         routerError.textContent = err.message;
     }
 
-    win.body.querySelector('.btn-cancel').onclick = win.close;
+    const sshResult = win.body.querySelector('.o-ssh-result');
+    const onSshResult = (e) => {
+        const msg = e.detail;
+        if (msg.op !== 'test' || msg.oltId !== olt.id) return;
+        sshResult.textContent = msg.ok
+            ? `Connected${msg.data.version ? ` (${msg.data.version})` : ''} in ${msg.data.ms} ms`
+            : `Failed: ${msg.error}`;
+    };
+    window.addEventListener('olt-ssh-result', onSshResult);
+
+    win.body.querySelector('.btn-ssh-test').onclick = () => {
+        sshResult.textContent = 'Connecting…';
+        store.send('olt-ssh-test', { oltId: olt.id });
+    };
+
+    win.body.querySelector('.btn-cancel').onclick = () => {
+        window.removeEventListener('olt-ssh-result', onSshResult);
+        win.close();
+    };
 
     win.body.querySelector('.btn-save').onclick = async () => {
         const data = {
@@ -239,6 +301,11 @@ async function openEditOltWindow(olt) {
                     community: data['o-community'],
                     area: data['o-area'],
                     vendorProfile: data['o-vendor'],
+                    // Blank means "keep the stored value" (handled by the server).
+                    sshUsername: win.body.querySelector('.o-ssh-user').value.trim(),
+                    sshPassword: win.body.querySelector('.o-ssh-pass').value,
+                    enablePassword: win.body.querySelector('.o-ssh-enable').value,
+                    sshPort: Number(win.body.querySelector('.o-ssh-port').value) || 22,
                 })),
                 request(`/api/topology/olts/${encodeURIComponent(olt.id)}/routers`, {
                     method: 'PUT',
