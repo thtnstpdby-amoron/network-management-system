@@ -25,6 +25,26 @@ function onuIfName(slot, pon, onuId) {
     return `gpon-onu_1/${intInRange(slot, 1, MAX_SLOT, 'slot')}/${intInRange(pon, 1, MAX_PON, 'pon')}:${intInRange(onuId, 1, MAX_ONU_ID, 'onu id')}`;
 }
 
+// Same ifIndex scheme as the SNMP profile (vendors/zte300.js): the NMS ONU index
+// is "<285278208 + slot*256 + pon>.<onuId>".
+function onuIndexOf(slot, pon, onuId) {
+    return `${285278208 + intInRange(slot, 1, MAX_SLOT, 'slot') * 256 + intInRange(pon, 1, MAX_PON, 'pon')}.${intInRange(onuId, 1, MAX_ONU_ID, 'onu id')}`;
+}
+
+function parseOnuIndex(index) {
+    const parts = String(index).split('.');
+    const ifIdx = Number(parts[0]);
+    const onuId = Number(parts[1]);
+    const n = ifIdx - 285278208;
+    const slot = Math.floor(n / 256);
+    const pon = n % 256;
+
+    if (!Number.isInteger(ifIdx) || !Number.isInteger(onuId) || n < 1 || slot < 1 || slot > MAX_SLOT || pon < 1 || pon > MAX_PON) {
+        throw new Error(`Invalid ONU index: ${index}`);
+    }
+    return { slot, pon, onuId };
+}
+
 // ---------------------------------------------------------------- commands
 
 const commands = {
@@ -304,6 +324,8 @@ function summarizeOnuConfig(output) {
 }
 
 module.exports = {
+    onuIndexOf,
+    parseOnuIndex,
     oltIfName,
     onuIfName,
     commands,

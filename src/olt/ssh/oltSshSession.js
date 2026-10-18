@@ -54,6 +54,7 @@ class OltSshSession {
         this.idleTimer = null;
         this.closing = false;
         this.meta = {};                       // per-session cache (e.g. which config command works)
+        this.pending = 0;                     // queued + running jobs (used to keep background reads polite)
     }
 
     get connected() {
@@ -65,8 +66,37 @@ class OltSshSession {
     // Runs one command and resolves { output, result }. `result` is the parsed
     // %Error / %Code classification, so callers decide what an error means.
     run(command, { timeoutMs = this.commandTimeoutMs, allowWrite = false } = {}) {
-        const job = this.queue.then(() => this._runNow(command, timeoutMs, allowWrite));
-        this.queue = job.catch(() => {});
+        return this._enqueue(() => this._runNow(command, timeoutMs, allowWrite));
+    }
+
+    // Holds the session for a whole sequence of commands (a configuration
+    // plan), so nothing else can interleave. `exec` accepts any command.
+    transaction(fn) {
+        return this._enqueue(async () => {
+            await this._ensureConnected();
+            clearTimeout(this.idleTimer);
+
+            const exec = (command, timeoutMs = this.commandTimeoutMs) => {
+                this.cli.assertSingleLine(command);
+                return this._exec(command, timeoutMs);
+            };
+
+            try {
+                return await fn({ exec });
+            } finally {
+                this._armIdleTimer();
+            }
+        });
+    }
+
+    isBusy() {
+        return this.pending > 0 || !!this.connecting;
+    }
+
+    _enqueue(work) {
+        this.pending++;
+        const job = this.queue.then(work);
+        this.queue = job.catch(() => {}).finally(() => { this.pending--; });
         return job;
     }
 
@@ -254,11 +284,12 @@ class OltSshSession {
 
         const lines = text.split('\n');
         if (lines.length && lines[0].trim().endsWith(command.trim())) lines.shift();   // echo
+        const prompt = this.cli.promptOf(lastLine(text));
         while (lines.length && this.cli.promptOf(lines[lines.length - 1])) lines.pop(); // prompt
 
         const output = lines.join('\n').replace(/^\n+|\s+$/g, '');
 
-        return { output, result: this.cli.classify(output) };
+        return { output, result: this.cli.classify(output), prompt };
     }
 
     _write(line) {

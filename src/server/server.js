@@ -181,6 +181,7 @@ attachWsController(wss, activeConnections, broadcastState, connectionManager.con
 
 deviceStore.getRouters().forEach(router => connectionManager.connectToDevice(router));
 oltStore.getOlts().forEach(olt => oltConnectionManager.connectToOlt(olt));
+require('../olt/oltPppoeSync.js').start(activeOltConnections);
 setInterval(broadcastState, BROADCAST_INTERVAL_MS);
 
 module.exports = server;

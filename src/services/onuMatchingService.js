@@ -439,6 +439,55 @@ async function applyArpMatches(matches) {
     return { applied, skipped };
 }
 
+// ONUs whose PPPoE username was read from the OLT's own config (ZTE over SSH).
+// A match needs exactly one ONU and exactly one allowed router session with
+// that username, otherwise it is skipped as ambiguous.
+async function fetchOltConfigUsernames() {
+    const result = await pool.query(`
+        SELECT olt_id, onu_index, username
+        FROM olt_onu_pppoe
+        WHERE username IS NOT NULL AND username <> ''
+    `);
+
+    return result.rows.map(r => ({ oltId: r.olt_id, onuIndex: r.onu_index, username: r.username }));
+}
+
+function runUsernameMatches(onus, pppoeSessions, allowedRoutersByOlt) {
+    const sessionsByUser = new Map();
+    for (const s of pppoeSessions) {
+        if (!s.username) continue;
+        if (!sessionsByUser.has(s.username)) sessionsByUser.set(s.username, []);
+        sessionsByUser.get(s.username).push(s);
+    }
+
+    const onusByUser = new Map();
+    for (const o of onus) {
+        const k = keyOf(o.oltId, o.username);
+        onusByUser.set(k, (onusByUser.get(k) || 0) + 1);
+    }
+
+    const matches = [];
+
+    for (const onu of onus) {
+        if (onusByUser.get(keyOf(onu.oltId, onu.username)) !== 1) continue;
+
+        const allowed = allowedRoutersByOlt.get(onu.oltId);
+        if (!allowed || allowed.size === 0) continue;
+
+        const candidates = (sessionsByUser.get(onu.username) || []).filter(s => allowed.has(s.routerId));
+        if (candidates.length !== 1) continue;
+
+        matches.push({
+            onu: { oltId: onu.oltId, onuIndex: onu.onuIndex },
+            target: { routerId: candidates[0].routerId, username: onu.username },
+            macSource: 'olt_config_username',
+            macConfidence: 'exact'
+        });
+    }
+
+    return matches;
+}
+
 async function runMatching() {
     const onuCandidates = await fetchOnuCandidates();
     const allowedRoutersByOlt = await fetchAllowedRoutersByOlt();
@@ -452,6 +501,17 @@ async function runMatching() {
         t => keyOf(t.routerId, t.username)
     );
 
+    const usernameMatches = runUsernameMatches(
+        await fetchOltConfigUsernames(),
+        (await pool.query(`
+            SELECT DISTINCT ON (router_id, username) router_id, username
+            FROM pppoe_sessions
+            WHERE username IS NOT NULL AND recorded_at > now() - interval '${FRESHNESS_WINDOW}'
+            ORDER BY router_id, username, recorded_at DESC
+        `)).rows.map(r => ({ routerId: r.router_id, username: r.username })),
+        allowedRoutersByOlt
+    );
+
     const arpCandidates = await fetchArpCandidates();
 
     const arpMatches = runMatchesForLinkedOlts(
@@ -461,8 +521,12 @@ async function runMatching() {
         t => keyOf(t.routerId, t.ip)
     );
 
-    if (pppoeMatches.length > 0) {
-        await applyPppoeMatches(pppoeMatches);
+    // Exact MAC matches (other vendors) keep priority; username matches fill the rest.
+    const taken = new Set(pppoeMatches.map(m => keyOf(m.onu.oltId, m.onu.onuIndex)));
+    const extra = usernameMatches.filter(m => !taken.has(keyOf(m.onu.oltId, m.onu.onuIndex)));
+
+    if (pppoeMatches.length + extra.length > 0) {
+        await applyPppoeMatches([...pppoeMatches, ...extra]);
     }
 
     if (arpMatches.length > 0) {

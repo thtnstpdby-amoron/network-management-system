@@ -431,3 +431,39 @@ CREATE INDEX IF NOT EXISTS idx_olt_onu_macs_lookup
 
 CREATE INDEX IF NOT EXISTS idx_olt_onu_macs_mac
     ON olt_onu_macs (mac);
+
+
+-- ZTE extra ONU fields (description, IP, last offline time)
+ALTER TABLE olt_onu_metrics ADD COLUMN IF NOT EXISTS description TEXT;
+ALTER TABLE olt_onu_metrics ADD COLUMN IF NOT EXISTS ip_address TEXT;
+ALTER TABLE olt_onu_metrics ADD COLUMN IF NOT EXISTS last_offline TEXT;
+
+-- History of OLT configuration changes made through the NMS (never stores passwords)
+CREATE TABLE IF NOT EXISTS olt_config_jobs (
+    id BIGSERIAL PRIMARY KEY,
+    olt_id TEXT NOT NULL,
+    olt_name TEXT,
+    onu_index TEXT,
+    kind TEXT NOT NULL,
+    requested_by TEXT,
+    status TEXT NOT NULL,
+    commands JSONB,
+    failed_step INTEGER,
+    error TEXT,
+    saved BOOLEAN,
+    started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_olt_config_jobs_olt_started
+    ON olt_config_jobs (olt_id, started_at DESC);
+
+-- PPPoE usernames read from OLT configs over SSH (used to match ONUs to router sessions)
+CREATE TABLE IF NOT EXISTS olt_onu_pppoe (
+    olt_id TEXT NOT NULL,
+    onu_index TEXT NOT NULL,
+    username TEXT,
+    vlan_profile TEXT,
+    read_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (olt_id, onu_index)
+);

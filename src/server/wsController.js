@@ -13,6 +13,8 @@ const ADMIN_ONLY_ACTIONS = new Set([
     'edit-interface',
     'add-olt', 'delete-olt', 'edit-olt', 'get-olt-credentials', 'connect-olt', 'disconnect-olt',
     'olt-ssh-test', 'olt-get-cards', 'olt-get-uncfg', 'olt-get-pon-onus', 'olt-get-onu-config',
+    'olt-get-onu-pppoe', 'olt-reveal-onu-pppoe', 'olt-register-onu', 'olt-edit-onu', 'olt-remove-onu',
+    'olt-get-config-jobs',
 ]);
 
 const LIST_AFFECTING_ROUTER_ACTIONS = new Set(['add-router', 'edit-router', 'delete-router']);
@@ -66,6 +68,7 @@ const UNAUDITED_ACTIONS = new Set([
     'get-notifications', 'mark-notification-read', 'mark-all-notifications-read',
     'get-router-detail', 'get-olt-detail',
     'olt-get-cards', 'olt-get-uncfg', 'olt-get-pon-onus', 'olt-get-onu-config',
+    'olt-get-onu-pppoe', 'olt-get-config-jobs',
 ]);
 
 function shouldAudit(action) {

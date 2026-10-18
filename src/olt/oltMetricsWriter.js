@@ -49,6 +49,9 @@ function queueOnuMetrics(oltId, onus) {
             bias_current_ma: onu.biasCurrentmA ?? null,
             voltage_v: onu.voltageV ?? null,
             temperature_c: onu.temperatureC ?? null,
+            description: onu.description ?? null,
+            ip_address: onu.ipAddress ?? null,
+            last_offline: onu.lastOffline ?? null,
 
             recorded_at: now,
         }));
@@ -84,6 +87,9 @@ const COLUMNS = [
     'bias_current_ma',
     'voltage_v',
     'temperature_c',
+    'description',
+    'ip_address',
+    'last_offline',
     'recorded_at',
 ];
 

@@ -1,6 +1,7 @@
 import { store } from '../core/store.js';
 import { getStatusColor, formatMac } from '../utils/formatters.js';
 import { hasAdminPrivileges } from '../utils/roles.js';
+import { oltSsh, escapeHtml, formatTime } from '../utils/oltSsh.js';
 
 let marqueeStylesInjected = false;
 const MARQUEE_GAP_PX = 48;
@@ -138,6 +139,7 @@ export function renderOnuDetailsPage({
                     ${canManagePppoe ? `
                     <div class="wrapper flex-row" style="padding-top: 4px;">
                         <button id="btn-onu-pppoe" class="btn btn-muted text-small">PPPoE Client</button>
+                        <button id="btn-onu-config" class="btn btn-muted text-small" style="display:none;">Config</button>
                     </div>
                     ` : ''}
                     
@@ -244,6 +246,49 @@ export function renderOnuDetailsPage({
                         </table>
                     </div>
                 </div>
+
+                <div class="card-box" id="card-olt-pppoe" style="display:none;">
+                    <div class="wrapper identity-wrapper flex-row justify-content">
+                        <span class="text-base">PPPoE (from OLT)</span>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                            <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
+                            <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                            <line x1="12" y1="20" x2="12.01" y2="20"></line>
+                        </svg>
+                    </div>
+                    <div class="wrapper flex-col">
+                        <table class="data-table">
+                            <tbody>
+                                <tr>
+                                    <th>Username</th>
+                                    <td id="olt-pppoe-user">-</td>
+                                </tr>
+                                <tr>
+                                    <th>Password</th>
+                                    <td>
+                                        <span id="olt-pppoe-pass" class="text-mono">-</span>
+                                        <button id="btn-pppoe-reveal" class="btn btn-muted text-small" style="display:none; margin-left:8px;">Show</button>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <th>VLAN Profile</th>
+                                    <td id="olt-pppoe-vlanprofile">-</td>
+                                </tr>
+                                <tr>
+                                    <th>Service</th>
+                                    <td id="olt-pppoe-services">-</td>
+                                </tr>
+                                <tr>
+                                    <th>Read from OLT</th>
+                                    <td id="olt-pppoe-readat">-</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <div id="olt-pppoe-error" class="text-small text-muted"></div>
+                        <button id="btn-pppoe-refresh" class="btn btn-muted text-small w-hug" style="margin-top:6px;">Refresh from OLT</button>
+                    </div>
+                </div>
             </div>
 
             <div class="wrapper flex-col">
@@ -260,6 +305,18 @@ export function renderOnuDetailsPage({
                         <tr>
                             <th>Last Offline Reason</th>
                             <td id="onu-last-offline"></td>
+                        </tr>
+                        <tr id="row-onu-last-offline-at" style="display:none;">
+                            <th>Last Offline</th>
+                            <td id="onu-last-offline-at"></td>
+                        </tr>
+                        <tr id="row-onu-description" style="display:none;">
+                            <th>Description</th>
+                            <td id="onu-description"></td>
+                        </tr>
+                        <tr id="row-onu-ip" style="display:none;">
+                            <th>IP Address</th>
+                            <td id="onu-ip"></td>
                         </tr>
                     </tbody>
                 </table>
@@ -368,8 +425,76 @@ export function renderOnuDetailsPage({
         document.getElementById('onu-last-offline').textContent =
             onu.lastOfflineReason ?? '-';
 
+        const showExtra = (rowId, cellId, value) => {
+            document.getElementById(rowId).style.display = value ? '' : 'none';
+            document.getElementById(cellId).textContent = value ?? '';
+        };
+        showExtra('row-onu-last-offline-at', 'onu-last-offline-at', onu.lastOffline);
+        showExtra('row-onu-description', 'onu-description', onu.description);
+        showExtra('row-onu-ip', 'onu-ip', onu.ipAddress);
+
+        // ZTE: configuration and PPPoE come from the OLT over SSH.
+        const isZte = olt.vendorProfile === 'zte300' && canManagePppoe;
+        const configBtn = document.getElementById('btn-onu-config');
+        if (configBtn) configBtn.style.display = isZte ? '' : 'none';
+        document.getElementById('card-olt-pppoe').style.display = isZte ? '' : 'none';
+
+        if (isZte && !oltPppoeRequested) {
+            oltPppoeRequested = true;
+            loadOltPppoe();
+        }
+
         currentOnu = onu;
         updateUptimeDisplay();
+    }
+
+    let oltPppoeRequested = false;
+    let revealTimer = null;
+
+    async function loadOltPppoe() {
+        const errEl = document.getElementById('olt-pppoe-error');
+        const refreshBtn = document.getElementById('btn-pppoe-refresh');
+        if (!errEl) return;
+
+        errEl.textContent = 'Reading from the OLT…';
+        refreshBtn.disabled = true;
+
+        try {
+            const data = await oltSsh('olt-get-onu-pppoe', { oltId, onuIndex });
+            errEl.textContent = '';
+
+            document.getElementById('olt-pppoe-user').textContent = data.username ?? 'Not set';
+            document.getElementById('olt-pppoe-pass').textContent = data.passwordSet ? '••••••••' : '-';
+            document.getElementById('btn-pppoe-reveal').style.display = data.passwordSet ? '' : 'none';
+            document.getElementById('olt-pppoe-vlanprofile').textContent = data.vlanProfile ?? '-';
+            document.getElementById('olt-pppoe-services').textContent = data.services?.length
+                ? data.services.map(s => `${s.name} (VLAN ${s.vlan})`).join(', ')
+                : (data.vlans?.length ? data.vlans.map(v => `VLAN ${v.vlan}`).join(', ') : '-');
+            document.getElementById('olt-pppoe-readat').textContent = formatTime(data.readAt);
+
+            if (!data.exists) errEl.textContent = 'This ONU has no configuration on the OLT yet.';
+        } catch (err) {
+            errEl.textContent = err.message;
+        } finally {
+            refreshBtn.disabled = false;
+        }
+    }
+
+    async function revealPassword() {
+        const passEl = document.getElementById('olt-pppoe-pass');
+        const btn = document.getElementById('btn-pppoe-reveal');
+        btn.disabled = true;
+
+        try {
+            const data = await oltSsh('olt-reveal-onu-pppoe', { oltId, onuIndex });
+            passEl.textContent = data.password ?? '-';
+            clearTimeout(revealTimer);
+            revealTimer = setTimeout(() => { passEl.textContent = '••••••••'; }, 15000);
+        } catch (err) {
+            document.getElementById('olt-pppoe-error').textContent = err.message;
+        } finally {
+            btn.disabled = false;
+        }
     }
 
     let currentOnu = null;
@@ -411,6 +536,16 @@ export function renderOnuDetailsPage({
         window.location.hash = `#/olt-details?id=${encodeURIComponent(oltId)}`;
     };
 
+    document.getElementById('btn-pppoe-refresh').onclick = loadOltPppoe;
+    document.getElementById('btn-pppoe-reveal').onclick = revealPassword;
+
+    const configBtnEl = document.getElementById('btn-onu-config');
+    if (configBtnEl) {
+        configBtnEl.onclick = () => {
+            window.location.hash = `#/olt/${encodeURIComponent(oltId)}/onu/${encodeURIComponent(onuIndex)}/config`;
+        };
+    }
+
     document.getElementById('btn-onu-pppoe').onclick = () => {
         window.location.hash = `#/olt/${encodeURIComponent(oltId)}/onu/${encodeURIComponent(onuIndex)}/pppoe`;
     };
@@ -418,5 +553,6 @@ export function renderOnuDetailsPage({
     return () => {
         store.unsubscribe(listener);
         clearInterval(uptimeTimer);
+        clearTimeout(revealTimer);
     };
 }

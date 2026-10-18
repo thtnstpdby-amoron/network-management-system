@@ -1,0 +1,324 @@
+// ZTE C300 configuration plans. The browser only ever sends *values*; every
+// command line is built here from validated fields, so a field can never
+// smuggle an extra command into the OLT CLI.
+//
+// Two ONU management styles exist on the reference OLT (V2.1.0):
+//   'service'  newer: service HSI gemport 1 vlan N + wan-ip 1 mode pppoe ...
+//   'flow'     older: flow mode / flow 1 / pppoe 1 nat enable ...
+// Command lines were taken from real running-configs of that OLT. They are
+// shown to the admin as a preview before anything is applied.
+
+const cli = require('./zteCli.js');
+
+class PlanError extends Error {
+    constructor(message, field) {
+        super(message);
+        this.name = 'PlanError';
+        this.field = field;
+    }
+}
+
+// ----------------------------------------------------------- validation
+
+const RULES = {
+    onuType:      { re: /^[A-Za-z0-9_.\-]{1,32}$/, msg: 'ONU type: letters, digits, _ . - (max 32)' },
+    serial:       { re: /^[A-Za-z0-9]{8,16}$/, msg: 'Serial: 8-16 letters/digits' },
+    name:         { re: /^[A-Za-z0-9_.\-@#]{1,32}$/, msg: 'Name: letters, digits and _ . - @ # only, no spaces (max 32)' },
+    description:  { re: /^[A-Za-z0-9_.,\-@#:\/() ]{0,64}$/, msg: 'Description: letters, digits, spaces and _ . , - @ # : / ( ) (max 64)' },
+    profile:      { re: /^[A-Za-z0-9_.\-]{1,32}$/, msg: 'Profile names: letters, digits, _ . - (max 32)' },
+    pppoeUser:    { re: /^[A-Za-z0-9_.\-@]{1,64}$/, msg: 'PPPoE username: letters, digits and _ . - @ (max 64)' },
+    pppoePass:    { re: /^[\x21\x23-\x26\x28-\x5B\x5D-\x7E]{1,64}$/, msg: 'PPPoE password: printable characters without spaces, quotes or backslash (max 64)' }
+};
+
+function check(rule, value, field) {
+    if (typeof value !== 'string' || !RULES[rule].re.test(value)) {
+        throw new PlanError(RULES[rule].msg, field);
+    }
+    return value;
+}
+
+function optional(rule, value, field) {
+    return value === undefined || value === null || value === '' ? null : check(rule, String(value), field);
+}
+
+function vlan(value, field) {
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 1 || n > 4094) throw new PlanError('VLAN must be 1-4094', field);
+    return n;
+}
+
+// ------------------------------------------------------------ masking
+
+// Passwords never go to logs, the job history or the browser.
+function mask(line) {
+    return cli.redactSecrets(line);
+}
+
+// --------------------------------------------------------------- steps
+
+// A step is { command, mode, undo?: [commands] }. `mode` is the CLI context the
+// command runs in, used to build the rollback block.
+function step(command, mode, undo) {
+    return undo ? { command, mode, undo } : { command, mode };
+}
+
+// Lines from the reference ONU's running-config (web-management allow-list).
+const SECURITY_MGMT_LINES = [
+    'security-mgmt 1 state enable mode forward protocol web',
+    'security-mgmt 1 start-src-ip 172.16.0.0 end-src-ip 172.16.254.254',
+    'security-mgmt 2 state enable mode forward protocol web',
+    'security-mgmt 2 start-src-ip 192.168.0.0 end-src-ip 192.168.254.254',
+    'security-mgmt 3 state enable mode forward protocol web',
+    'security-mgmt 3 start-src-ip 103.18.77.0 end-src-ip 103.18.77.254',
+    'security-mgmt 4 state enable mode forward protocol web',
+    'security-mgmt 4 start-src-ip 1.1.1.0 end-src-ip 1.1.1.254',
+    'security-mgmt 998 state enable mode forward ingress-type lan',
+    'security-mgmt 999 state enable ingress-type lan protocol ftp telnet ssh snmp tr069'
+];
+
+// ------------------------------------------------------------ register
+
+function normalizeRegister(input) {
+    const slot = Number(input.slot);
+    const pon = Number(input.pon);
+    const onuId = Number(input.onuId);
+
+    // throws on out-of-range
+    cli.onuIndexOf(slot, pon, onuId);
+
+    const style = input.style === 'flow' ? 'flow' : 'service';
+    const v = vlan(input.vlan, 'vlan');
+
+    const pppoe = input.pppoeUsername
+        ? {
+            username: check('pppoeUser', String(input.pppoeUsername), 'pppoeUsername'),
+            password: check('pppoePass', String(input.pppoePassword ?? ''), 'pppoePassword'),
+            vlanProfile: style === 'service'
+                ? check('profile', String(input.vlanProfile ?? ''), 'vlanProfile')
+                : null
+        }
+        : null;
+
+    return {
+        slot, pon, onuId, style, vlan: v,
+        onuType: check('onuType', String(input.onuType ?? ''), 'onuType'),
+        serial: check('serial', String(input.serial ?? ''), 'serial').toUpperCase(),
+        name: check('name', String(input.name ?? ''), 'name'),
+        description: optional('description', input.description, 'description'),
+        tcontProfile: check('profile', String(input.tcontProfile ?? ''), 'tcontProfile'),
+        downProfile: optional('profile', input.downProfile, 'downProfile'),
+        securityMgmt: style === 'flow' && input.securityMgmt !== false,
+        pppoe,
+        save: input.save !== false
+    };
+}
+
+function buildRegisterPlan(input) {
+    const p = normalizeRegister(input);
+    const oltIf = cli.oltIfName(p.slot, p.pon);
+    const onuIf = cli.onuIfName(p.slot, p.pon, p.onuId);
+    const steps = [];
+
+    steps.push(step('configure terminal', 'config'));
+
+    steps.push(step(`interface ${oltIf}`, 'olt-if'));
+    steps.push(step(`onu ${p.onuId} type ${p.onuType} sn ${p.serial}`, 'olt-if'));
+    steps.push(step('exit', 'olt-if'));
+
+    steps.push(step(`interface ${onuIf}`, 'onu-if'));
+    steps.push(step(`name ${p.name}`, 'onu-if'));
+    if (p.description) steps.push(step(`description ${p.description}`, 'onu-if'));
+    steps.push(step(`tcont 1 profile ${p.tcontProfile}`, 'onu-if'));
+    steps.push(step('gemport 1 tcont 1', 'onu-if'));
+    if (p.downProfile) steps.push(step(`gemport 1 traffic-limit downstream ${p.downProfile}`, 'onu-if'));
+    steps.push(step(`service-port 1 vport 1 user-vlan ${p.vlan} vlan ${p.vlan}`, 'onu-if'));
+    steps.push(step('exit', 'onu-if'));
+
+    steps.push(step(`pon-onu-mng ${onuIf}`, 'mng'));
+    if (p.style === 'service') {
+        steps.push(step(`service HSI gemport 1 vlan ${p.vlan}`, 'mng'));
+        if (p.pppoe) {
+            steps.push(step(
+                `wan-ip 1 mode pppoe username ${p.pppoe.username} password ${p.pppoe.password} vlan-profile ${p.pppoe.vlanProfile} host 1`,
+                'mng'
+            ));
+        }
+        steps.push(step('vlan port veip_1 mode hybrid', 'mng'));
+    } else {
+        steps.push(step('flow mode 1 tag-filter vlan-filter untag-filter discard', 'mng'));
+        steps.push(step(`flow 1 pri 0 vlan ${p.vlan}`, 'mng'));
+        steps.push(step('gemport 1 flow 1', 'mng'));
+        steps.push(step('switchport-bind switch_0/1 iphost 1', 'mng'));
+        steps.push(step('switchport-bind switch_0/1 veip 1', 'mng'));
+        if (p.pppoe) {
+            steps.push(step(`pppoe 1 nat enable user ${p.pppoe.username} password ${p.pppoe.password}`, 'mng'));
+        }
+        steps.push(step('vlan-filter-mode iphost 1 tag-filter vlan-filter untag-filter discard', 'mng'));
+        steps.push(step(`vlan-filter iphost 1 pri 0 vlan ${p.vlan}`, 'mng'));
+        for (let i = 1; i <= 4; i++) {
+            steps.push(step(`dhcp-ip ethuni eth_0/${i} from-onu`, 'mng'));
+        }
+        if (p.securityMgmt) {
+            SECURITY_MGMT_LINES.forEach(l => steps.push(step(l, 'mng')));
+        }
+    }
+    steps.push(step('exit', 'mng'));
+
+    steps.push(step('exit', 'config'));          // leave configure terminal
+
+    if (p.save) steps.push(step('write', 'exec'));
+
+    return {
+        kind: 'register',
+        slot: p.slot, pon: p.pon, onuId: p.onuId,
+        onuIndex: cli.onuIndexOf(p.slot, p.pon, p.onuId),
+        serial: p.serial,
+        pppoeUsername: p.pppoe?.username ?? null,
+        steps,
+        // Rollback: remove the half-registered ONU (this also removes its sub-config).
+        rollback: [
+            step('configure terminal', 'config'),
+            step(`interface ${oltIf}`, 'olt-if'),
+            step(`no onu ${p.onuId}`, 'olt-if'),
+            step('exit', 'olt-if'),
+            step('exit', 'config')
+        ],
+        // The ONU exists on the OLT once this step succeeded, so a later failure rolls back.
+        createdAfterStep: steps.findIndex(s => s.command.startsWith('onu ')),
+        preview: steps.map(s => mask(s.command))
+    };
+}
+
+// ---------------------------------------------------------------- remove
+
+function buildRemovePlan({ slot, pon, onuId, save = true }) {
+    const oltIf = cli.oltIfName(slot, pon);
+    const steps = [
+        step('configure terminal', 'config'),
+        step(`interface ${oltIf}`, 'olt-if'),
+        step(`no onu ${Number(onuId)}`, 'olt-if'),
+        step('exit', 'olt-if'),
+        step('exit', 'config')
+    ];
+    if (save) steps.push(step('write', 'exec'));
+
+    return {
+        kind: 'remove',
+        slot: Number(slot), pon: Number(pon), onuId: Number(onuId),
+        onuIndex: cli.onuIndexOf(slot, pon, onuId),
+        steps, rollback: [], createdAfterStep: -1,
+        preview: steps.map(s => mask(s.command))
+    };
+}
+
+// ------------------------------------------------------------------ edit
+
+// `currentText` is the raw (unredacted) combined config of the ONU, read on the
+// backend only. Editable: name, description, PPPoE username/password. Anything
+// that changes service-port / VLAN / profiles needs a re-registration.
+function buildEditPlan({ slot, pon, onuId, changes = {}, currentText, save = true }) {
+    const onuIf = cli.onuIfName(slot, pon, onuId);
+    const text = cli.unwrap(currentText);
+    const pick = (re) => (re.exec(text) || [])[1] ?? null;
+
+    const cur = {
+        name: pick(/^\s*name\s+(\S.*?)\s*$/im),
+        description: pick(/^\s*description\s+(\S.*?)\s*$/im)
+    };
+
+    const ifaceSteps = [];
+    const mngSteps = [];
+
+    if (changes.name !== undefined && changes.name !== cur.name) {
+        const name = check('name', String(changes.name), 'name');
+        ifaceSteps.push(step(`name ${name}`, 'onu-if', [cur.name ? `name ${cur.name}` : 'no name']));
+    }
+
+    if (changes.description !== undefined && (changes.description || null) !== cur.description) {
+        const desc = optional('description', changes.description, 'description');
+        ifaceSteps.push(step(
+            desc ? `description ${desc}` : 'no description',
+            'onu-if',
+            [cur.description ? `description ${cur.description}` : 'no description']
+        ));
+    }
+
+    const wantsPppoe = changes.pppoeUsername !== undefined || changes.pppoePassword;
+    if (wantsPppoe) {
+        const svc = /^(\s*wan-ip\s+\d+\s+mode\s+pppoe\s+username\s+)(\S+)(\s+password\s+)(\S+)(.*)$/im.exec(text);
+        const flow = /^(\s*pppoe\s+\d+\s+nat\s+enable\s+user(?:name)?\s+)(\S+)(\s+password\s+)(\S+)(.*)$/im.exec(text);
+        const m = svc || flow;
+
+        if (!m) {
+            throw new PlanError('This ONU has no PPPoE line in its config, so PPPoE cannot be edited here', 'pppoeUsername');
+        }
+
+        const user = changes.pppoeUsername !== undefined && changes.pppoeUsername !== ''
+            ? check('pppoeUser', String(changes.pppoeUsername), 'pppoeUsername')
+            : m[2];
+        const pass = changes.pppoePassword
+            ? check('pppoePass', String(changes.pppoePassword), 'pppoePassword')
+            : m[4];
+
+        if (user !== m[2] || pass !== m[4]) {
+            const build = (u, pw) => `${m[1].trim()} ${u}${m[3]}${pw}${m[5]}`.replace(/\s+$/, '');
+            mngSteps.push(step(build(user, pass), 'mng', [build(m[2], m[4])]));
+        }
+    }
+
+    if (ifaceSteps.length === 0 && mngSteps.length === 0) {
+        throw new PlanError('Nothing to change', null);
+    }
+
+    const steps = [step('configure terminal', 'config')];
+
+    if (ifaceSteps.length) {
+        steps.push(step(`interface ${onuIf}`, 'onu-if'), ...ifaceSteps, step('exit', 'onu-if'));
+    }
+    if (mngSteps.length) {
+        steps.push(step(`pon-onu-mng ${onuIf}`, 'mng'), ...mngSteps, step('exit', 'mng'));
+    }
+    steps.push(step('exit', 'config'));
+    if (save) steps.push(step('write', 'exec'));
+
+    const pppoeStep = mngSteps[0]?.command ?? null;
+    const pppoeUsername = pppoeStep ? (/(?:username|user)\s+(\S+)/.exec(pppoeStep) || [])[1] ?? null : null;
+
+    return {
+        kind: 'edit',
+        slot: Number(slot), pon: Number(pon), onuId: Number(onuId),
+        onuIndex: cli.onuIndexOf(slot, pon, onuId),
+        pppoeUsername,
+        onuIf,
+        steps, rollback: null, createdAfterStep: -1,
+        preview: steps.map(s => mask(s.command))
+    };
+}
+
+// Builds the undo block for the successful config steps of an edit plan.
+function buildUndoSteps(plan, completedCount) {
+    const done = plan.steps.slice(0, completedCount).filter(s => s.undo);
+    if (done.length === 0) return [];
+
+    const out = [step('configure terminal', 'config')];
+    const modes = [...new Set(done.map(s => s.mode))];
+
+    for (const mode of modes) {
+        out.push(step(mode === 'mng' ? `pon-onu-mng ${plan.onuIf}` : `interface ${plan.onuIf}`, mode));
+        done.filter(s => s.mode === mode).reverse().forEach(s => s.undo.forEach(u => out.push(step(u, mode))));
+        out.push(step('exit', mode));
+    }
+
+    out.push(step('exit', 'config'));
+    return out;
+}
+
+module.exports = {
+    PlanError,
+    buildRegisterPlan,
+    buildRemovePlan,
+    buildEditPlan,
+    buildUndoSteps,
+    mask,
+    SECURITY_MGMT_LINES
+};

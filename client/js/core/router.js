@@ -4,6 +4,9 @@ import { renderOltDetailsPage } from '../pages/olt-details.js';
 import { renderOnuDetailsPage } from '../pages/onu-details.js';
 import { renderOnuPppoePage } from '../pages/onu-pppoe.js';
 import { renderOnuBindingsPage } from '../pages/onu-bindings.js';
+import { renderOnuDiscoveryPage } from '../pages/onu-discovery.js';
+import { renderOnuRegisterPage } from '../pages/onu-register.js';
+import { renderOnuConfigPage } from '../pages/onu-config.js';
 import { renderOltTopologyPage } from '../pages/olt-topology.js';
 import { renderPppoePage } from '../pages/pppoe.js';
 import { renderIpAddressesPage } from '../pages/ip-addresses.js';
@@ -48,6 +51,38 @@ function handleRouting() {
             appView,
             routerId: decodeURIComponent(onuPppoeMatch[1]),
             onuIndex: decodeURIComponent(onuPppoeMatch[2])
+        });
+        return;
+    }
+
+    const discoveryMatch = path.match(/^#\/olt\/([^/]+)\/discovery$/);
+
+    if (discoveryMatch) {
+        currentViewCleanup = renderOnuDiscoveryPage({
+            appView,
+            routerId: decodeURIComponent(discoveryMatch[1])
+        });
+        return;
+    }
+
+    const registerMatch = path.match(/^#\/olt\/([^/]+)\/register$/);
+
+    if (registerMatch) {
+        currentViewCleanup = renderOnuRegisterPage({
+            appView,
+            routerId: decodeURIComponent(registerMatch[1]),
+            params: urlParams
+        });
+        return;
+    }
+
+    const onuConfigMatch = path.match(/^#\/olt\/([^/]+)\/onu\/([^/]+)\/config$/);
+
+    if (onuConfigMatch) {
+        currentViewCleanup = renderOnuConfigPage({
+            appView,
+            routerId: decodeURIComponent(onuConfigMatch[1]),
+            onuIndex: decodeURIComponent(onuConfigMatch[2])
         });
         return;
     }
