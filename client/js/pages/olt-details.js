@@ -309,6 +309,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
             <div class="flex-row justify-content w-fill" style="align-items:center; gap:8px;">
                 <button id="btn-back" class="btn btn-muted w-hug">&lt; Back to Dashboard</button>
                 <div class="flex-row" style="gap:8px;">
+                    ${canManagePppoe ? '<button id="btn-open-config-log" class="btn btn-primary w-hug" style="display:none;">Config log</button>' : ''}
                     ${canManagePppoe ? '<button id="btn-open-discovery" class="btn btn-primary w-hug" style="display:none;">New ONUs</button>' : ''}
                     ${canManagePppoe ? '<button id="btn-open-bindings" class="btn btn-primary w-hug">Bindings</button>' : ''}
                 </div>
@@ -730,6 +731,10 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         if (discoveryBtn) {
             discoveryBtn.style.display = olt?.vendorProfile === 'zte300' ? '' : 'none';
         }
+        const configLogBtn = document.getElementById('btn-open-config-log');
+        if (configLogBtn) {
+            configLogBtn.style.display = olt?.vendorProfile === 'zte300' ? '' : 'none';
+        }
 
         if (!olt) return;
 
@@ -907,6 +912,10 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
     document.getElementById('btn-back').onclick = () => {
         window.location.hash = '#/';
     };
+
+    document.getElementById('btn-open-config-log')?.addEventListener('click', () => {
+        window.location.hash = `#/olt/${encodeURIComponent(oltId)}/config-log`;
+    });
 
     document.getElementById('btn-open-discovery')?.addEventListener('click', () => {
         window.location.hash = `#/olt/${encodeURIComponent(oltId)}/discovery`;

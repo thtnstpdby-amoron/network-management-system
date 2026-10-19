@@ -1,11 +1,21 @@
 import { store } from '../core/store.js';
 import { hasAdminPrivileges } from '../utils/roles.js';
 import { oltSsh, escapeHtml } from '../utils/oltSsh.js';
+import { createOnuConfigForm, needsReprovision } from '../components/onuConfigForm.js';
+import { mountConfigLog } from '../components/configLog.js';
 
 const SECTION_TITLES = {
     registration: 'Registration',
     onuInterface: 'ONU interface',
     ponOnuMng: 'ONU management'
+};
+
+const STATUS = {
+    success: ['Changes applied and saved.', 'var(--status-up,#2ecc71)'],
+    applied_unsaved: ['Changes applied, but saving to flash failed. Run "write" on the OLT.', 'var(--status-warn,#f1c40f)'],
+    rolled_back: ['A step failed and the earlier changes were undone.', 'var(--status-down,#e74c3c)'],
+    rollback_failed: ['A step failed AND the undo failed. Check this ONU on the OLT.', 'var(--status-down,#e74c3c)'],
+    failed: ['The change failed. Nothing was changed.', 'var(--status-down,#e74c3c)']
 };
 
 export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
@@ -27,47 +37,21 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
             <div id="cfg-loading" class="text-muted text-small">Reading the configuration from the OLT…</div>
 
             <div id="cfg-body" style="display:none;">
-                <div class="container flex-resp">
-                    <div class="card-box flex-col">
-                        <div class="wrapper"><span class="text-base">Edit</span></div>
-                        <div class="text-small text-muted mb-sm">Only changed fields are sent. VLAN, profiles and service-port changes need a re-registration.</div>
+                <div id="cfg-form"></div>
 
-                        <div class="input-group mb-sm w-fill">
-                            <label class="text-small text-muted mb-xs" style="display:block;">Name</label>
-                            <input id="c-name" class="input-field w-fill">
-                        </div>
-                        <div class="input-group mb-sm w-fill">
-                            <label class="text-small text-muted mb-xs" style="display:block;">Description</label>
-                            <input id="c-description" class="input-field w-fill">
-                        </div>
-                        <div class="input-group mb-sm w-fill">
-                            <label class="text-small text-muted mb-xs" style="display:block;">PPPoE username</label>
-                            <input id="c-pppoeUsername" class="input-field w-fill" autocomplete="off">
-                        </div>
-                        <div class="input-group mb-sm w-fill">
-                            <label class="text-small text-muted mb-xs" style="display:block;">PPPoE password</label>
-                            <input id="c-pppoePassword" type="password" class="input-field w-fill" autocomplete="new-password" placeholder="Leave blank to keep the current one">
-                        </div>
-                        <div id="c-pppoe-note" class="text-small text-muted"></div>
-
-                        <div class="flex-row" style="gap:8px; margin-top:8px;">
-                            <button id="btn-preview" class="btn btn-primary">Preview commands</button>
-                            <button id="btn-apply" class="btn btn-primary" disabled>Apply to OLT</button>
-                        </div>
-
-                        <div id="preview-card" style="display:none; margin-top:12px;">
-                            <div id="preview-flags" class="text-small mb-sm"></div>
-                            <pre id="preview-lines" class="text-mono text-small" style="white-space:pre-wrap; margin:0;"></pre>
-                        </div>
-                        <div id="result-card" style="display:none; margin-top:12px;"></div>
-                    </div>
-
-                    <div class="card-box flex-col">
-                        <div class="wrapper"><span class="text-base">Current configuration</span></div>
-                        <div class="text-small text-muted mb-sm">As read from the OLT. Passwords are hidden.</div>
-                        <div id="cfg-sections"></div>
-                    </div>
+                <div class="flex-row" style="gap:8px; margin-top:12px; align-items:center;">
+                    <button id="btn-save" class="btn btn-primary">Save</button>
+                    <span id="reprovision-note" class="text-small" style="color:var(--status-warn,#f1c40f);"></span>
                 </div>
+                <div id="cfg-status" class="text-small" style="margin-top:8px;" role="alert"></div>
+
+                <div class="card-box flex-col" style="margin-top:12px;">
+                    <div class="wrapper"><span class="text-base">Current configuration on the OLT</span></div>
+                    <div class="text-small text-muted mb-sm">Passwords are hidden.</div>
+                    <div id="cfg-sections"></div>
+                </div>
+
+                <div id="cfg-log" style="margin-top:12px;"></div>
 
                 <div class="card-box flex-col" style="margin-top:12px;">
                     <div class="wrapper"><span class="text-base" style="color:var(--status-down,#e74c3c);">Remove ONU</span></div>
@@ -83,29 +67,21 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
     `;
 
     const $ = (id) => document.getElementById(id);
-    const errorEl = $('cfg-error');
+    const form = createOnuConfigForm($('cfg-form'), { mode: 'edit' });
     let alive = true;
     let busy = false;
-    let loaded = null;          // summary as read from the OLT
-    let previewedKey = null;
+    let loaded = null;                 // the form as read from the OLT
+    let structural = { possible: false };
+    let log = null;
 
-    const showError = (m = '') => { errorEl.textContent = m; };
+    const showError = (m = '') => { $('cfg-error').textContent = m; };
+    const setStatus = (m, color = '') => { $('cfg-status').textContent = m; $('cfg-status').style.color = color; };
 
-    function changes() {
-        const out = {};
-        const v = (id) => $(id).value.trim();
-        if (v('c-name') !== (loaded.name ?? '')) out.name = v('c-name');
-        if (v('c-description') !== (loaded.description ?? '')) out.description = v('c-description');
-        if (v('c-pppoeUsername') !== (loaded.pppoeUsername ?? '')) out.pppoeUsername = v('c-pppoeUsername');
-        if ($('c-pppoePassword').value) out.pppoePassword = $('c-pppoePassword').value;
-        return out;
-    }
-
-    const key = () => JSON.stringify(changes());
-
-    function invalidate() {
-        previewedKey = null;
-        $('btn-apply').disabled = true;
+    function updateNote() {
+        if (!loaded) return;
+        $('reprovision-note').textContent = structural.possible && needsReprovision(form.read(), loaded)
+            ? 'This change re-provisions the ONU: the customer goes offline for about a minute.'
+            : '';
     }
 
     function renderSections(sections) {
@@ -140,21 +116,20 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
                 return;
             }
 
-            loaded = data.summary;
-            $('c-name').value = loaded.name ?? '';
-            $('c-description').value = loaded.description ?? '';
-            $('c-pppoeUsername').value = loaded.pppoeUsername ?? '';
-            $('c-pppoePassword').value = '';
-            $('c-pppoe-note').textContent = loaded.pppoeUsername
-                ? ''
-                : 'No PPPoE line was found in this ONU\'s config, so PPPoE cannot be edited here.';
-            $('c-pppoeUsername').disabled = !loaded.pppoeUsername;
-            $('c-pppoePassword').disabled = !loaded.pppoeUsername;
+            loaded = { ...data.form, pppoePassword: '' };
+            structural = data.structural;
+
+            form.write({ ...loaded });
+            form.setWhere(`PON ${data.location.slot}/${data.location.pon} · ONU ID ${data.location.onuId} (fixed)`);
+            if (!structural.possible) form.lockStructural(structural.reason, { pppoeExists: !!loaded.pppoeUsername });
+            form.field('pppoePassword').placeholder = data.form.pppoePasswordSet ? 'Leave blank to keep the current one' : '';
 
             renderSections(data.sections);
             $('cfg-loading').style.display = 'none';
             $('cfg-body').style.display = '';
-            invalidate();
+            updateNote();
+
+            if (!log) log = mountConfigLog($('cfg-log'), { oltId, onuIndex });
         } catch (err) {
             if (!alive) return;
             $('cfg-loading').style.display = 'none';
@@ -162,73 +137,34 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
         }
     }
 
-    async function preview() {
-        if (busy) return;
-        showError('');
-        $('result-card').style.display = 'none';
-
-        const c = changes();
-        if (!Object.keys(c).length) {
-            showError('Nothing was changed.');
-            return;
-        }
-
+    // One click: the backend validates, checks and applies; failures come back as a message.
+    async function save() {
+        if (busy || !loaded) return;
         busy = true;
-        $('btn-preview').disabled = true;
+        $('btn-save').disabled = true;
+        $('btn-save').textContent = 'Saving…';
+        setStatus('');
 
         try {
-            const res = await oltSsh('olt-edit-onu', { oltId, onuIndex, changes: c, dryRun: true });
+            const res = await oltSsh('olt-edit-onu', { oltId, onuIndex, form: form.read() }, { timeoutMs: 240000 });
+            log?.reload();
 
             if (!res.ok) {
-                $('preview-card').style.display = 'none';
-                showError(res.validation?.message ?? 'Invalid change.');
+                setStatus(`Not saved: ${res.validation?.message ?? 'invalid change.'}`, 'var(--status-down,#e74c3c)');
                 return;
             }
 
-            $('preview-flags').textContent = 'These commands will run in order. If one fails, the earlier ones are undone.';
-            $('preview-lines').textContent = res.preview.join('\n');
-            $('preview-card').style.display = '';
-            previewedKey = key();
-            $('btn-apply').disabled = false;
+            const [message, color] = STATUS[res.result.status] ?? [res.result.status, ''];
+            const failure = res.result.failure ? ` Step ${res.result.failure.step + 1} failed: ${res.result.failure.error}` : '';
+            setStatus(`${message}${failure}`, color);
+
+            if (res.result.status === 'success' || res.result.status === 'applied_unsaved') await load();
         } catch (err) {
-            showError(err.message);
+            setStatus(err.message, 'var(--status-down,#e74c3c)');
         } finally {
             busy = false;
-            $('btn-preview').disabled = false;
-        }
-    }
-
-    async function apply() {
-        if (busy || previewedKey === null || previewedKey !== key()) return;
-
-        busy = true;
-        showError('');
-        $('btn-apply').disabled = true;
-        $('btn-apply').textContent = 'Applying…';
-
-        try {
-            const res = await oltSsh('olt-edit-onu', { oltId, onuIndex, changes: changes(), dryRun: false }, { timeoutMs: 180000 });
-            const r = res.result;
-            const ok = r?.status === 'success' || r?.status === 'applied_unsaved';
-            const msgs = {
-                success: 'Changes applied and saved.',
-                applied_unsaved: 'Changes applied, but saving to flash failed. Run "write" on the OLT.',
-                rolled_back: 'A step failed and the earlier changes were undone.',
-                rollback_failed: 'A step failed and the undo also failed. Check this ONU on the OLT.',
-                failed: 'The change failed. Nothing was changed.'
-            };
-
-            $('result-card').innerHTML = `
-                <div class="text-small" style="color:${ok ? 'var(--status-up,#2ecc71)' : 'var(--status-down,#e74c3c)'};">${msgs[r?.status] ?? 'Done.'}</div>
-                ${r?.failure ? `<div class="text-small">Failed step ${r.failure.step + 1}: ${escapeHtml(r.failure.error)}</div>` : ''}`;
-            $('result-card').style.display = '';
-
-            if (ok) await load();
-        } catch (err) {
-            showError(err.message);
-        } finally {
-            busy = false;
-            $('btn-apply').textContent = 'Apply to OLT';
+            $('btn-save').disabled = false;
+            $('btn-save').textContent = 'Save';
         }
     }
 
@@ -239,7 +175,7 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
         $('remove-result').textContent = 'Removing…';
 
         try {
-            const res = await oltSsh('olt-remove-onu', { oltId, onuIndex, dryRun: false }, { timeoutMs: 120000 });
+            const res = await oltSsh('olt-remove-onu', { oltId, onuIndex }, { timeoutMs: 120000 });
             if (res.result?.status === 'success' || res.result?.status === 'applied_unsaved') {
                 window.location.hash = `#/olt-details?id=${encodeURIComponent(oltId)}`;
                 return;
@@ -253,14 +189,11 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
         }
     }
 
-    ['c-name', 'c-description', 'c-pppoeUsername', 'c-pppoePassword'].forEach(id => {
-        $(id).addEventListener('input', invalidate);
-    });
+    form.onChange(updateNote);
     $('c-remove-confirm').addEventListener('input', () => {
         $('btn-remove').disabled = $('c-remove-confirm').value !== 'REMOVE';
     });
-    $('btn-preview').onclick = preview;
-    $('btn-apply').onclick = apply;
+    $('btn-save').onclick = save;
     $('btn-remove').onclick = remove;
     $('btn-reload').onclick = load;
     $('btn-back').onclick = () => {
@@ -270,5 +203,5 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
     store.init();
     load();
 
-    return () => { alive = false; };
+    return () => { alive = false; log?.destroy(); };
 }

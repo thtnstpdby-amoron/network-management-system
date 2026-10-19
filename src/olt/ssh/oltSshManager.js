@@ -173,6 +173,41 @@ async function readOnuConfigRaw(olt, slot, pon, onuId) {
     return { text: combined, warnings };
 }
 
+// `onu <id> type <T> sn <S>` lives in the PON interface block. null when it
+// cannot be read (command rejected or line missing).
+async function readOnuIdentity(olt, slot, pon, onuId) {
+    const cli = cliFor(olt);
+    try {
+        const { output } = await read(olt, cli.commands.oltInterfaceConfig(slot, pon), { timeoutMs: 30000 });
+        return cli.parseOnuIdentity(output, onuId);
+    } catch (err) {
+        if (err.invalidCommand) return null;
+        throw err;
+    }
+}
+
+// Can VLAN / profile / type / serial / template be changed (re-provision)?
+function structuralCheck(text, form, identity) {
+    if (!identity) {
+        return { possible: false, reason: 'The ONU type and serial could not be read from the OLT.' };
+    }
+    const missing = ['tcontProfile', 'vlan', 'style'].filter(k => form[k] === null || form[k] === undefined);
+    if (missing.length) {
+        return { possible: false, reason: `The current config has no ${missing.join(', ')} the tool can rebuild.` };
+    }
+    const unknown = zteConfig.findUnknownLines(text, form);
+    if (unknown.error) {
+        return { possible: false, reason: `Current values cannot be re-created safely: ${unknown.error}` };
+    }
+    if (unknown.lines.length) {
+        return {
+            possible: false,
+            reason: `This ONU has extra config lines that would be lost: ${unknown.lines.slice(0, 3).join(' | ')}${unknown.lines.length > 3 ? ' …' : ''}`
+        };
+    }
+    return { possible: true, reason: null };
+}
+
 async function getOnuConfig(olt, slot, pon, onuId) {
     const cli = cliFor(olt);
     const { text, warnings } = await readOnuConfigRaw(olt, slot, pon, onuId);
@@ -181,10 +216,19 @@ async function getOnuConfig(olt, slot, pon, onuId) {
         return { exists: false, summary: null, sections: null, warnings };
     }
 
+    const parsed = zteConfig.parseOnuForm(text);
+    const identity = await readOnuIdentity(olt, slot, pon, onuId);
+
+    // The password is never sent to the browser; an empty field later means "keep".
+    const { pppoePassword, userVlan, ...form } = parsed;
+
     return {
         exists: true,
+        location: { slot, pon, onuId },
         summary: cli.summarizeOnuConfig(text),
         sections: cli.parseOnuConfig(text),
+        form: { ...form, onuType: identity?.onuType ?? null, serial: identity?.serial ?? null, pppoePasswordSet: !!pppoePassword },
+        structural: structuralCheck(text, parsed, identity),
         warnings
     };
 }
@@ -315,6 +359,11 @@ async function executePlan(olt, plan, { actor = null } = {}) {
         let rollbackSteps = [];
         if (plan.kind === 'register' && main.completed > plan.createdAfterStep && plan.createdAfterStep >= 0) {
             rollbackSteps = plan.rollback;
+        } else if (plan.kind === 'reprovision') {
+            // Before the old ONU was removed nothing changed; after that the old
+            // config has to be put back (after cleaning up a half-created new one).
+            if (main.completed > plan.createdAfterStep) rollbackSteps = plan.rollbackIfCreated;
+            else if (main.completed > plan.removedAfterStep) rollbackSteps = plan.rollbackIfRemoved;
         } else if (plan.kind === 'edit') {
             rollbackSteps = zteConfig.buildUndoSteps(plan, main.completed);
         }
@@ -347,6 +396,7 @@ async function executePlan(olt, plan, { actor = null } = {}) {
 
     if (outcome.status === 'success' || outcome.status === 'applied_unsaved') {
         if (plan.kind === 'remove') await configStore.deletePppoe(olt.id, plan.onuIndex);
+        else if (plan.kind === 'reprovision' && !plan.pppoeUsername) await configStore.deletePppoe(olt.id, plan.onuIndex);
         else if (plan.pppoeUsername) await configStore.upsertPppoe(olt.id, plan.onuIndex, { username: plan.pppoeUsername });
     }
 
@@ -371,7 +421,11 @@ async function registerOnu(olt, input, { dryRun = true, actor = null } = {}) {
     return { ...base, applied: true, result };
 }
 
-async function editOnu(olt, { onuIndex, changes, save = true }, { dryRun = true, actor = null } = {}) {
+const IN_PLACE_FIELDS = new Set(['name', 'description', 'pppoeUsername', 'pppoePassword']);
+
+// `form` is the complete register-style form. Name, description and PPPoE
+// credentials are changed in place; anything else re-provisions the ONU.
+async function editOnu(olt, { onuIndex, form = {}, save = true }, { dryRun = false, actor = null } = {}) {
     const cli = cliFor(olt);
     const { slot, pon, onuId } = cli.parseOnuIndex(onuIndex);
     const { text } = await readOnuConfigRaw(olt, slot, pon, onuId);
@@ -380,14 +434,93 @@ async function editOnu(olt, { onuIndex, changes, save = true }, { dryRun = true,
         return { ok: false, validation: { field: null, message: 'ONU has no configuration on the OLT' } };
     }
 
+    const old = zteConfig.parseOnuForm(text);
+    const str = (v) => (v === undefined || v === null ? '' : String(v).trim());
+
+    // what the admin asked for, field by field
+    const wanted = {
+        name: str(form.name), description: str(form.description),
+        tcontProfile: str(form.tcontProfile), downProfile: str(form.downProfile),
+        vlan: str(form.vlan), style: str(form.style) || old.style,
+        vlanProfile: str(form.vlanProfile),
+        securityMgmt: form.securityMgmt === undefined ? old.securityMgmt : !!form.securityMgmt,
+        pppoeUsername: str(form.pppoeUsername),
+        pppoePassword: form.pppoePassword ? String(form.pppoePassword) : '',
+        onuType: str(form.onuType), serial: str(form.serial).toUpperCase()
+    };
+
+    const same = {
+        name: wanted.name === str(old.name),
+        description: wanted.description === str(old.description),
+        tcontProfile: wanted.tcontProfile === str(old.tcontProfile),
+        downProfile: wanted.downProfile === str(old.downProfile),
+        vlan: wanted.vlan === str(old.vlan),
+        style: wanted.style === old.style,
+        vlanProfile: wanted.style === 'flow' || wanted.vlanProfile === str(old.vlanProfile),
+        securityMgmt: wanted.style !== 'flow' || wanted.securityMgmt === old.securityMgmt,
+        pppoeUsername: wanted.pppoeUsername === str(old.pppoeUsername),
+        pppoePassword: !wanted.pppoePassword || wanted.pppoePassword === old.pppoePassword
+    };
+
+    // type / serial are only compared once we know the current ones
+    let identity = null;
+    const identityNeeded = wanted.onuType || wanted.serial;
+    if (identityNeeded) identity = await readOnuIdentity(olt, slot, pon, onuId);
+    if (identity) {
+        same.onuType = !wanted.onuType || wanted.onuType === identity.onuType;
+        same.serial = !wanted.serial || wanted.serial === identity.serial;
+    }
+
+    const changed = Object.keys(same).filter(k => !same[k]);
+    if (changed.length === 0) {
+        return { ok: false, validation: { field: null, message: 'Nothing to change' } };
+    }
+
+    // PPPoE can only be edited in place when the ONU already has a login and keeps one
+    const pppoeAddedOrRemoved = (!old.pppoeUsername) !== (!wanted.pppoeUsername);
+    const inPlace = changed.every(k => IN_PLACE_FIELDS.has(k)) && !pppoeAddedOrRemoved;
+
     let plan;
     try {
-        plan = zteConfig.buildEditPlan({ slot, pon, onuId, changes, currentText: text, save });
+        if (inPlace) {
+            const changes = {};
+            if (!same.name) changes.name = wanted.name;
+            if (!same.description) changes.description = wanted.description;
+            if (!same.pppoeUsername) changes.pppoeUsername = wanted.pppoeUsername;
+            if (!same.pppoePassword) changes.pppoePassword = wanted.pppoePassword;
+            plan = zteConfig.buildEditPlan({ slot, pon, onuId, changes, currentText: text, save });
+        } else {
+            const ident = identity ?? await readOnuIdentity(olt, slot, pon, onuId);
+            const check = structuralCheck(text, old, ident);
+            if (!check.possible) {
+                return { ok: false, validation: { field: null, message: `This change needs a re-provision, which is not possible here: ${check.reason}` } };
+            }
+
+            const oldForm = {
+                ...old, slot, pon, onuId, onuType: ident.onuType, serial: ident.serial,
+                name: old.name ?? 'ONU', downProfile: old.downProfile, save: false
+            };
+            const newForm = {
+                slot, pon, onuId,
+                onuType: wanted.onuType || ident.onuType, serial: wanted.serial || ident.serial,
+                name: wanted.name, description: wanted.description,
+                tcontProfile: wanted.tcontProfile, downProfile: wanted.downProfile, vlan: wanted.vlan,
+                style: wanted.style, vlanProfile: wanted.vlanProfile, securityMgmt: wanted.securityMgmt,
+                pppoeUsername: wanted.pppoeUsername,
+                pppoePassword: wanted.pppoePassword || old.pppoePassword || '',
+                save
+            };
+            plan = zteConfig.buildReprovisionPlan({ oldForm, newForm });
+        }
     } catch (err) {
         return planErrorResult(err);
     }
 
-    const base = { ok: true, onuIndex: plan.onuIndex, preview: plan.preview, preflight: { errors: [], warnings: [] } };
+    const base = {
+        ok: true, onuIndex: plan.onuIndex, preview: plan.preview,
+        reprovision: plan.kind === 'reprovision', changed,
+        preflight: { errors: [], warnings: [] }
+    };
     if (dryRun) return base;
 
     const result = await executePlan(olt, plan, { actor });

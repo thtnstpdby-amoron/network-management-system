@@ -313,8 +313,109 @@ function buildUndoSteps(plan, completedCount) {
     return out;
 }
 
+// --------------------------------------------------- existing ONU -> form
+
+// Reads a form-shaped object out of an ONU's raw config (backend only: it
+// contains the PPPoE password). Fields that cannot be found are null.
+function parseOnuForm(text) {
+    const t = cli.unwrap(text);
+    const pick = (re) => (re.exec(t) || [])[1] ?? null;
+
+    const sp = /service-port\s+\d+\s+vport\s+\d+\s+user-vlan\s+(\d+)\s+vlan\s+(\d+)/i.exec(t);
+    const svc = /wan-ip\s+\d+\s+mode\s+pppoe\s+username\s+(\S+)\s+password\s+(\S+)/i.exec(t);
+    const flowPppoe = /pppoe\s+\d+\s+nat\s+enable\s+user(?:name)?\s+(\S+)\s+password\s+(\S+)/i.exec(t);
+    const pp = svc || flowPppoe;
+
+    let style = null;
+    if (svc || /^\s*service\s+\S+\s+gemport\s+\d+\s+vlan\s+\d+/im.test(t)) style = 'service';
+    else if (flowPppoe || /^\s*flow\s+mode\s+\d+/im.test(t)) style = 'flow';
+
+    return {
+        name: pick(/^\s*name\s+(\S.*?)\s*$/im),
+        description: pick(/^\s*description\s+(\S.*?)\s*$/im),
+        tcontProfile: pick(/^\s*tcont\s+\d+\s+profile\s+(\S+)/im),
+        downProfile: pick(/gemport\s+\d+\s+traffic-limit\s+downstream\s+(\S+)/i),
+        vlan: sp ? Number(sp[2]) : null,
+        userVlan: sp ? Number(sp[1]) : null,
+        style,
+        pppoeUsername: pp ? pp[1] : null,
+        pppoePassword: pp ? pp[2] : null,
+        vlanProfile: pick(/vlan-profile\s+(\S+)/i),
+        // only "on" when every standard line is there; a partial set is left as unknown lines
+        securityMgmt: SECURITY_MGMT_LINES.every(l => t.includes(l))
+    };
+}
+
+const normalizeLine = (l) => cli.redactSecrets(l.trim().replace(/\s+/g, ' '));
+
+// Lines in the ONU's config that the registration template would NOT recreate.
+// A re-provision would lose them, so it is refused when there are any.
+function findUnknownLines(text, form) {
+    let rendered;
+    try {
+        rendered = buildRegisterPlan({
+            ...form, slot: 1, pon: 1, onuId: 1, onuType: 'X', serial: 'AAAAAAAA',
+            name: form.name ?? 'x', save: false
+        }).steps.filter(s => s.mode === 'onu-if' || s.mode === 'mng').map(s => normalizeLine(s.command));
+    } catch (err) {
+        return { lines: null, error: err.message };
+    }
+
+    const known = new Set(rendered);
+    const lines = cli.unwrap(text).split(/\r?\n/)
+        .map(l => l.trim())
+        .filter(l => l && l !== '!' && !/^(interface|pon-onu-mng)\s/i.test(l))
+        .filter(l => !known.has(normalizeLine(l)));
+
+    return { lines, error: null };
+}
+
+// ------------------------------------------------------------ reprovision
+
+// Changing VLAN / profiles / type / serial / template: the ONU is removed and
+// registered again with the merged form. If anything fails the old config is
+// restored from `oldForm`.
+function buildReprovisionPlan({ oldForm, newForm }) {
+    const oldPlan = buildRegisterPlan({ ...oldForm, save: false });
+    const newPlan = buildRegisterPlan(newForm);
+
+    const oltIf = cli.oltIfName(newPlan.slot, newPlan.pon);
+    const remove = [
+        step('configure terminal', 'config'),
+        step(`interface ${oltIf}`, 'olt-if'),
+        step(`no onu ${newPlan.onuId}`, 'olt-if'),
+        step('exit', 'olt-if')
+    ];
+
+    const steps = [...remove, ...newPlan.steps.slice(1)];
+    const cleanup = [
+        step('configure terminal', 'config'),
+        step(`interface ${oltIf}`, 'olt-if'),
+        step(`no onu ${newPlan.onuId}`, 'olt-if'),
+        step('exit', 'olt-if'),
+        step('exit', 'config')
+    ];
+
+    return {
+        kind: 'reprovision',
+        slot: newPlan.slot, pon: newPlan.pon, onuId: newPlan.onuId,
+        onuIndex: newPlan.onuIndex,
+        serial: newPlan.serial,
+        pppoeUsername: newPlan.pppoeUsername,
+        steps,
+        removedAfterStep: 2,                                     // index of `no onu`
+        createdAfterStep: remove.length - 1 + newPlan.createdAfterStep,
+        rollbackIfRemoved: oldPlan.steps,
+        rollbackIfCreated: [...cleanup, ...oldPlan.steps],
+        preview: steps.map(s => mask(s.command))
+    };
+}
+
 module.exports = {
     PlanError,
+    parseOnuForm,
+    findUnknownLines,
+    buildReprovisionPlan,
     buildRegisterPlan,
     buildRemovePlan,
     buildEditPlan,

@@ -2,11 +2,11 @@ import { renderDashboardPage } from '../pages/dashboard.js';
 import { renderRouterDetailsPage } from '../pages/router-details.js';
 import { renderOltDetailsPage } from '../pages/olt-details.js';
 import { renderOnuDetailsPage } from '../pages/onu-details.js';
-import { renderOnuPppoePage } from '../pages/onu-pppoe.js';
 import { renderOnuBindingsPage } from '../pages/onu-bindings.js';
 import { renderOnuDiscoveryPage } from '../pages/onu-discovery.js';
 import { renderOnuRegisterPage } from '../pages/onu-register.js';
 import { renderOnuConfigPage } from '../pages/onu-config.js';
+import { renderOltConfigLogPage } from '../pages/olt-config-log.js';
 import { renderOltTopologyPage } from '../pages/olt-topology.js';
 import { renderPppoePage } from '../pages/pppoe.js';
 import { renderIpAddressesPage } from '../pages/ip-addresses.js';
@@ -47,11 +47,8 @@ function handleRouting() {
     const onuPppoeMatch = path.match(/^#\/olt\/([^/]+)\/onu\/([^/]+)\/pppoe$/);
 
     if (onuPppoeMatch) {
-        currentViewCleanup = renderOnuPppoePage({
-            appView,
-            routerId: decodeURIComponent(onuPppoeMatch[1]),
-            onuIndex: decodeURIComponent(onuPppoeMatch[2])
-        });
+        // The PPPoE client now lives inside the ONU details page.
+        window.location.replace(`#/olt/${onuPppoeMatch[1]}/onu/${onuPppoeMatch[2]}`);
         return;
     }
 
@@ -72,6 +69,16 @@ function handleRouting() {
             appView,
             routerId: decodeURIComponent(registerMatch[1]),
             params: urlParams
+        });
+        return;
+    }
+
+    const configLogMatch = path.match(/^#\/olt\/([^/]+)\/config-log$/);
+
+    if (configLogMatch) {
+        currentViewCleanup = renderOltConfigLogPage({
+            appView,
+            routerId: decodeURIComponent(configLogMatch[1])
         });
         return;
     }

@@ -6,8 +6,9 @@ const logger = require('../../utils/logger.js');
 const { sendToClient } = require('../broadcast.js');
 
 // SSH/CLI operations against an OLT. All are admin-only (ADMIN_ONLY_ACTIONS in
-// wsController) and area-checked through cmd.oltId. Writes default to a dry run:
-// the admin first gets the exact command preview, then confirms with dryRun=false.
+// wsController) and area-checked through cmd.oltId. Writes are validated and
+// checked on the backend first and applied only if that passes; dryRun=true
+// returns the command preview without applying anything.
 
 function reply(ctx, cmd, op, payload) {
     sendToClient(ctx.ws, { type: 'olt-ssh', op, oltId: cmd.oltId, reqId: cmd.reqId ?? null, ...payload });
@@ -73,18 +74,20 @@ module.exports = {
 
     'olt-register-onu': (cmd, ctx) =>
         run('register', cmd, ctx, (olt) =>
-            oltSsh.registerOnu(olt, cmd.form ?? {}, { dryRun: cmd.dryRun !== false, actor: actorOf(ctx) })),
+            oltSsh.registerOnu(olt, cmd.form ?? {}, { dryRun: cmd.dryRun === true, actor: actorOf(ctx) })),
 
+    // Writes validate and preflight on the backend and then apply in one go.
+    // dryRun is only used when a caller explicitly asks for it.
     'olt-edit-onu': (cmd, ctx) =>
         run('edit', cmd, ctx, (olt) =>
-            oltSsh.editOnu(olt, { onuIndex: cmd.onuIndex, changes: cmd.changes ?? {}, save: cmd.save !== false },
-                { dryRun: cmd.dryRun !== false, actor: actorOf(ctx) })),
+            oltSsh.editOnu(olt, { onuIndex: cmd.onuIndex, form: cmd.form ?? {}, save: cmd.save !== false },
+                { dryRun: cmd.dryRun === true, actor: actorOf(ctx) })),
 
     'olt-remove-onu': (cmd, ctx) =>
         run('remove', cmd, ctx, (olt) =>
             oltSsh.removeOnu(olt, { onuIndex: cmd.onuIndex, save: cmd.save !== false },
-                { dryRun: cmd.dryRun !== false, actor: actorOf(ctx) })),
+                { dryRun: cmd.dryRun === true, actor: actorOf(ctx) })),
 
     'olt-get-config-jobs': (cmd, ctx) =>
-        run('config-jobs', cmd, ctx, () => configStore.listJobs(cmd.oltId, cmd.limit))
+        run('config-jobs', cmd, ctx, () => configStore.listJobs(cmd.oltId, { onuIndex: cmd.onuIndex ?? null, limit: cmd.limit }))
 };

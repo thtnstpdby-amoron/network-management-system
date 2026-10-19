@@ -59,6 +59,9 @@ const commands = {
 
     onuState: (slot, pon) => `show gpon onu state ${oltIfName(slot, pon)}`,
 
+    // The PON interface block lists `onu <id> type <T> sn <S>` for every ONU on the port. VERIFY on real output.
+    oltInterfaceConfig: (slot, pon) => `show running-config interface ${oltIfName(slot, pon)}`,
+
     // An ONU's config comes from two places on this firmware (confirmed on a
     // real C300 V2.1.0): `show onu running config` only prints the pon-onu-mng
     // block, the interface block (name/tcont/gemport/service-port) comes from
@@ -231,6 +234,13 @@ function nextFreeOnuId(usedIds, max = 128) {
     return null;
 }
 
+// Finds `onu <id> type <T> sn <S>` for one ONU in the PON interface config.
+function parseOnuIdentity(output, onuId) {
+    const re = new RegExp(`^\\s*onu\\s+${Number(onuId)}\\s+type\\s+(\\S+)\\s+sn\\s+(\\S+)`, 'im');
+    const m = re.exec(cli_unwrap(output));
+    return m ? { onuType: m[1], serial: m[2].replace(/^1,/, '') } : null;
+}
+
 function parseVersion(output) {
     const m = /(V\d+\.\d+(?:\.\d+)*(?:[A-Za-z0-9]*)?)/.exec(String(output));
     return m ? m[1] : null;
@@ -323,6 +333,8 @@ function summarizeOnuConfig(output) {
     };
 }
 
+function cli_unwrap(text) { return unwrap(text); }
+
 module.exports = {
     onuIndexOf,
     parseOnuIndex,
@@ -337,6 +349,7 @@ module.exports = {
     parseUncfg,
     parseCards,
     parseOnuState,
+    parseOnuIdentity,
     nextFreeOnuId,
     unwrap,
     parseVersion,

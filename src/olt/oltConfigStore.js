@@ -20,14 +20,14 @@ async function recordJob(job) {
     }
 }
 
-async function listJobs(oltId, limit = 30) {
+async function listJobs(oltId, { onuIndex = null, limit = 30 } = {}) {
     const { rows } = await pool.query(`
         SELECT id, olt_id, olt_name, onu_index, kind, requested_by, status, commands, failed_step, error, saved, started_at, finished_at
         FROM olt_config_jobs
-        WHERE olt_id = $1
+        WHERE olt_id = $1 AND ($2::text IS NULL OR onu_index = $2)
         ORDER BY started_at DESC
-        LIMIT $2
-    `, [oltId, Math.min(Number(limit) || 30, 200)]);
+        LIMIT $3
+    `, [oltId, onuIndex, Math.min(Number(limit) || 30, 200)]);
     return rows;
 }
 

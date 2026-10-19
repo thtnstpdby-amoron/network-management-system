@@ -1,6 +1,6 @@
 import { store } from '../core/store.js';
 import { hasAdminPrivileges } from '../utils/roles.js';
-import { oltSsh, escapeHtml, formatTime } from '../utils/oltSsh.js';
+import { oltSsh, escapeHtml } from '../utils/oltSsh.js';
 
 const AUTO_REFRESH_MS = 30000;
 
@@ -31,22 +31,12 @@ export function renderOnuDiscoveryPage({ appView, routerId: oltId }) {
                 </table>
             </div>
 
-            <div class="wrapper mt-sm mb-sm"><span class="text-base">Recent configuration changes</span></div>
-            <div class="card-box flex-col">
-                <table class="data-table">
-                    <thead>
-                        <tr><th>Time</th><th>Admin</th><th>Action</th><th>ONU</th><th>Result</th></tr>
-                    </thead>
-                    <tbody id="jobs-rows"></tbody>
-                </table>
-            </div>
         </div>
     `;
 
     const errorEl = document.getElementById('discovery-error');
     const statusEl = document.getElementById('discovery-status');
     const rowsEl = document.getElementById('discovery-rows');
-    const jobsEl = document.getElementById('jobs-rows');
     let alive = true;
     let loading = false;
 
@@ -105,33 +95,10 @@ export function renderOnuDiscoveryPage({ appView, routerId: oltId }) {
         }
     }
 
-    async function loadJobs() {
-        try {
-            const jobs = await oltSsh('olt-get-config-jobs', { oltId, limit: 15 });
-            if (!alive) return;
-
-            jobsEl.innerHTML = jobs.length ? '' : `<tr><td colspan="5" class="text-muted">Nothing yet.</td></tr>`;
-
-            for (const j of jobs) {
-                const tr = document.createElement('tr');
-                tr.innerHTML = `
-                    <td>${escapeHtml(formatTime(j.started_at))}</td>
-                    <td>${escapeHtml(j.requested_by ?? '-')}</td>
-                    <td>${escapeHtml(j.kind)}</td>
-                    <td class="text-mono">${escapeHtml(j.onu_index ?? '-')}</td>
-                    <td title="${escapeHtml(j.error ?? '')}">${escapeHtml(j.status)}</td>
-                `;
-                jobsEl.appendChild(tr);
-            }
-        } catch {
-            /* history is optional */
-        }
-    }
-
     document.getElementById('btn-back-olt').onclick = () => {
         window.location.hash = `#/olt-details?id=${encodeURIComponent(oltId)}`;
     };
-    document.getElementById('btn-refresh').onclick = () => { load(); loadJobs(); };
+    document.getElementById('btn-refresh').onclick = load;
 
     store.init();
     setTitle();
@@ -139,7 +106,6 @@ export function renderOnuDiscoveryPage({ appView, routerId: oltId }) {
     store.subscribe(listener);
 
     load();
-    loadJobs();
     const timer = setInterval(load, AUTO_REFRESH_MS);
 
     return () => {
