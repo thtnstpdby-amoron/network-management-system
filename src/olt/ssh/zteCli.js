@@ -318,7 +318,7 @@ function summarizeOnuConfig(output) {
         serial: reg ? reg[3].replace(/^1,/, '') : null,
         name: pick(/^\s*name\s+(.+?)\s*$/im),
         description: pick(/^\s*description\s+(.+?)\s*$/im),
-        tcontProfile: pick(/^\s*tcont\s+\d+\s+profile\s+(\S+)/im),
+        tcontProfile: pick(/^\s*tcont\s+\d+(?:\s+name\s+\S+)?\s+profile\s+(\S+)/im),
         vlans,
         // `service HSI gemport 1 vlan 255` (newer style used on this OLT)
         services: [...text.matchAll(/^\s*service\s+(\S+)\s+gemport\s+(\d+)\s+vlan\s+(\d+)/gim)]

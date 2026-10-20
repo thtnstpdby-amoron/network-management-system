@@ -1,6 +1,7 @@
 import { store } from '../core/store.js';
 import { hasAdminPrivileges } from '../utils/roles.js';
-import { oltSsh, escapeHtml } from '../utils/oltSsh.js';
+import { createDataTable } from '../components/dataTable.js';
+import { oltSsh } from '../utils/oltSsh.js';
 
 const AUTO_REFRESH_MS = 30000;
 
@@ -11,21 +12,30 @@ export function renderOnuDiscoveryPage({ appView, routerId: oltId }) {
     }
 
     appView.innerHTML = `
-        <div class="container flex-col w-fill">
-            <button id="btn-back-olt" class="btn btn-muted w-hug mb-md">&lt; Back to OLT</button>
+        <div class="container flex-col">
 
-            <div class="wrapper justify-content flex-row mb-md">
-                <h4 class="text-mono" id="discovery-title">New ONUs</h4>
-                <button id="btn-refresh" class="btn btn-muted text-small">Refresh</button>
+            <button id="btn-back" class="btn btn-muted w-hug">
+                &lt; Back to OLT
+            </button>
+
+            <div class="head-container flex-row justify-content w-fill">
+                <h4 id="discovery-title" class="text-mono"> New ONUs </h4>
+                <div class="flex-row" style="gap:8px; align-items:center;">
+                    <span id="discovery-status" class="text-muted text-small"></span>
+                    <button id="btn-refresh" class="btn btn-primary"> Refresh </button>
+                </div>
             </div>
 
-            <div id="discovery-error" class="auth-error" role="alert"></div>
+            <div id="discovery-error" class="text-small" style="display:none; color:var(--status-down); padding:6px 0;"></div>
 
-            <div class="card-box flex-col">
-                <div class="text-small text-muted mb-sm" id="discovery-status">Connecting to the OLT…</div>
+            <div class="table-container">
                 <table class="data-table">
                     <thead>
-                        <tr><th>PON</th><th>Serial</th><th>State</th><th></th></tr>
+                        <tr>
+                            <th>PON</th>
+                            <th>Serial</th>
+                            <th>State</th>
+                        </tr>
                     </thead>
                     <tbody id="discovery-rows"></tbody>
                 </table>
@@ -34,71 +44,78 @@ export function renderOnuDiscoveryPage({ appView, routerId: oltId }) {
         </div>
     `;
 
-    const errorEl = document.getElementById('discovery-error');
-    const statusEl = document.getElementById('discovery-status');
-    const rowsEl = document.getElementById('discovery-rows');
+    const $ = (id) => document.getElementById(id);
     let alive = true;
     let loading = false;
 
-    const olt = () => (store.olts || []).find(o => o.id === oltId);
+    const table = createDataTable({
+        tbody: $('discovery-rows'),
+        columns: 3,
+        emptyMessage: 'No unconfigured ONUs found.',
+        getId: (onu) => `${onu.slot}/${onu.pon}/${onu.serial}`,
 
-    function setTitle() {
-        const o = olt();
-        document.getElementById('discovery-title').textContent = o ? `New ONUs · ${o.name}` : 'New ONUs';
-    }
+        buildRow: () => `
+            <td class="td-pon"></td>
+            <td class="td-serial"></td>
+            <td class="td-state"></td>
+        `,
 
-    function renderRows(onus) {
-        rowsEl.innerHTML = '';
-
-        if (!onus.length) {
-            rowsEl.innerHTML = `<tr><td colspan="4" class="text-muted">No unconfigured ONUs found.</td></tr>`;
-            return;
-        }
-
-        for (const onu of onus) {
-            const tr = document.createElement('tr');
-            tr.innerHTML = `
-                <td>${onu.slot}/${onu.pon}</td>
-                <td class="text-mono">${escapeHtml(onu.serial)}</td>
-                <td>${escapeHtml(onu.state ?? '-')}</td>
-                <td><button class="btn btn-primary text-small">Configure</button></td>
-            `;
-            tr.querySelector('button').onclick = () => {
+        bindRow: (tr) => {
+            tr.style.cursor = 'pointer';
+            tr.onclick = () => {
+                const onu = tr._onu;
                 const q = new URLSearchParams({ slot: onu.slot, pon: onu.pon, serial: onu.serial });
                 window.location.hash = `#/olt/${encodeURIComponent(oltId)}/register?${q}`;
             };
-            rowsEl.appendChild(tr);
+        },
+
+        updateRow: (tr, onu) => {
+            tr._onu = onu;
+            tr.querySelector('.td-pon').textContent = `${onu.slot}/${onu.pon}`;
+            tr.querySelector('.td-serial').textContent = onu.serial;
+            tr.querySelector('.td-state').textContent = onu.state ?? '-';
         }
+    });
+
+    function showError(message) {
+        const el = $('discovery-error');
+        el.textContent = message || '';
+        el.style.display = message ? '' : 'none';
+    }
+
+    function setTitle() {
+        const olt = (store.olts || []).find(o => o.id === oltId);
+        $('discovery-title').textContent = olt ? ` New ONUs · ${olt.name} ` : ' New ONUs ';
     }
 
     async function load() {
         if (loading || !alive) return;
         loading = true;
-        errorEl.textContent = '';
+        showError('');
 
         try {
             const data = await oltSsh('olt-get-uncfg', { oltId });
             if (!alive) return;
 
-            renderRows(data.onus);
-            statusEl.textContent = `Updated ${new Date().toLocaleTimeString()}`;
+            table.render(data.onus);
+            $('discovery-status').textContent = `Updated ${new Date().toLocaleTimeString()}`;
 
             if (data.raw) {
-                errorEl.textContent = 'The OLT answered, but the list could not be read. Raw output: ' + data.raw.slice(0, 300);
+                showError('The OLT answered, but the list could not be read. Raw output: ' + data.raw.slice(0, 300));
             }
         } catch (err) {
             if (!alive) return;
-            errorEl.textContent = err.message;
-            statusEl.textContent = 'Could not read the OLT.';
+            showError(err.message);
+            $('discovery-status').textContent = '';
         } finally {
             loading = false;
         }
     }
 
-    document.getElementById('btn-back-olt').onclick = () => {
+    $('btn-back').onclick = () => {
         window.location.hash = `#/olt-details?id=${encodeURIComponent(oltId)}`;
     };
-    document.getElementById('btn-refresh').onclick = load;
+    $('btn-refresh').onclick = load;
 
     store.init();
     setTitle();

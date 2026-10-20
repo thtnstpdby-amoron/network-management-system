@@ -1,6 +1,6 @@
 import { store } from '../core/store.js';
 import { hasAdminPrivileges } from '../utils/roles.js';
-import { mountConfigLog } from '../components/configLog.js';
+import { mountConfigLogTable } from '../components/configLog.js';
 
 // Configuration history of the whole OLT.
 export function renderOltConfigLogPage({ appView, routerId: oltId }) {
@@ -10,22 +10,27 @@ export function renderOltConfigLogPage({ appView, routerId: oltId }) {
     }
 
     appView.innerHTML = `
-        <div class="container flex-col w-fill">
-            <button id="btn-back-olt" class="btn btn-muted w-hug mb-md">&lt; Back to OLT</button>
-            <div class="wrapper justify-content flex-row mb-md">
-                <h4 class="text-mono" id="log-title">Configuration log</h4>
+        <div class="container flex-col">
+
+            <button id="btn-back" class="btn btn-muted w-hug">
+                &lt; Back to OLT
+            </button>
+
+            <div class="head-container flex-row justify-content w-fill">
+                <h4 id="log-title" class="text-mono"> Config Log </h4>
+                <div class="flex-row" style="gap:8px;">
+                    <button id="btn-refresh" class="btn btn-primary"> Refresh </button>
+                </div>
             </div>
+
             <div id="olt-log"></div>
+
         </div>
     `;
 
     const setTitle = () => {
         const olt = (store.olts || []).find(o => o.id === oltId);
-        document.getElementById('log-title').textContent = olt ? `Configuration log · ${olt.name}` : 'Configuration log';
-    };
-
-    document.getElementById('btn-back-olt').onclick = () => {
-        window.location.hash = `#/olt-details?id=${encodeURIComponent(oltId)}`;
+        document.getElementById('log-title').textContent = olt ? ` Config Log · ${olt.name} ` : ' Config Log ';
     };
 
     store.init();
@@ -33,7 +38,12 @@ export function renderOltConfigLogPage({ appView, routerId: oltId }) {
     const listener = () => setTitle();
     store.subscribe(listener);
 
-    const log = mountConfigLog(document.getElementById('olt-log'), { oltId, limit: 100, hideable: false, showOnu: true });
+    const log = mountConfigLogTable(document.getElementById('olt-log'), { oltId, limit: 100, showOnu: true });
+
+    document.getElementById('btn-back').onclick = () => {
+        window.location.hash = `#/olt-details?id=${encodeURIComponent(oltId)}`;
+    };
+    document.getElementById('btn-refresh').onclick = () => log.reload();
 
     return () => { log.destroy(); store.unsubscribe(listener); };
 }

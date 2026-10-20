@@ -2,7 +2,8 @@ import { store } from '../core/store.js';
 import { hasAdminPrivileges } from '../utils/roles.js';
 import { oltSsh, escapeHtml } from '../utils/oltSsh.js';
 import { createOnuConfigForm, needsReprovision } from '../components/onuConfigForm.js';
-import { mountConfigLog } from '../components/configLog.js';
+import { mountOnuConfigLog } from '../components/configLog.js';
+import { sectionHeader } from '../utils/icons.js';
 
 const SECTION_TITLES = {
     registration: 'Registration',
@@ -11,11 +12,11 @@ const SECTION_TITLES = {
 };
 
 const STATUS = {
-    success: ['Changes applied and saved.', 'var(--status-up,#2ecc71)'],
-    applied_unsaved: ['Changes applied, but saving to flash failed. Run "write" on the OLT.', 'var(--status-warn,#f1c40f)'],
-    rolled_back: ['A step failed and the earlier changes were undone.', 'var(--status-down,#e74c3c)'],
-    rollback_failed: ['A step failed AND the undo failed. Check this ONU on the OLT.', 'var(--status-down,#e74c3c)'],
-    failed: ['The change failed. Nothing was changed.', 'var(--status-down,#e74c3c)']
+    success: ['Changes applied and saved.', 'var(--status-up)'],
+    applied_unsaved: ['Changes applied, but saving to flash failed. Run "write" on the OLT.', 'var(--status-warn)'],
+    rolled_back: ['A step failed and the earlier changes were undone.', 'var(--status-down)'],
+    rollback_failed: ['A step failed AND the undo failed. Check this ONU on the OLT.', 'var(--status-down)'],
+    failed: ['The change failed. Nothing was changed.', 'var(--status-down)']
 };
 
 export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
@@ -25,44 +26,56 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
     }
 
     appView.innerHTML = `
-        <div class="container flex-col w-fill">
-            <button id="btn-back" class="btn btn-muted w-hug mb-md">&lt; Back to ONU</button>
+        <div class="container flex-col">
 
-            <div class="wrapper justify-content flex-row mb-md">
-                <h4 class="text-mono">ONU configuration</h4>
-                <button id="btn-reload" class="btn btn-muted text-small">Reload from OLT</button>
+            <button id="btn-back" class="btn btn-muted w-hug">
+                &lt; Back to ONU
+            </button>
+
+            <div class="head-container flex-row justify-content w-fill">
+                <h4 class="text-mono"> ONU Configuration </h4>
+                <div class="flex-row" style="gap:8px;">
+                    <button id="btn-reload" class="btn btn-primary"> Reload </button>
+                </div>
             </div>
 
-            <div id="cfg-error" class="auth-error" role="alert"></div>
+            <div id="cfg-error" class="text-small" style="display:none; color:var(--status-down); padding:6px 0;" role="alert"></div>
             <div id="cfg-loading" class="text-muted text-small">Reading the configuration from the OLT…</div>
 
-            <div id="cfg-body" style="display:none;">
+            <div id="cfg-body" class="container flex-col" style="display:none;">
+
                 <div id="cfg-form"></div>
 
-                <div class="flex-row" style="gap:8px; margin-top:12px; align-items:center;">
+                <div class="flex-row" style="gap:8px; align-items:center;">
                     <button id="btn-save" class="btn btn-primary">Save</button>
-                    <span id="reprovision-note" class="text-small" style="color:var(--status-warn,#f1c40f);"></span>
+                    <span id="reprovision-note" class="text-small" style="color:var(--status-warn);"></span>
                 </div>
-                <div id="cfg-status" class="text-small" style="margin-top:8px;" role="alert"></div>
+                <div id="cfg-status" class="text-small" role="alert"></div>
 
-                <div class="card-box flex-col" style="margin-top:12px;">
-                    <div class="wrapper"><span class="text-base">Current configuration on the OLT</span></div>
-                    <div class="text-small text-muted mb-sm">Passwords are hidden.</div>
-                    <div id="cfg-sections"></div>
-                </div>
-
-                <div id="cfg-log" style="margin-top:12px;"></div>
-
-                <div class="card-box flex-col" style="margin-top:12px;">
-                    <div class="wrapper"><span class="text-base" style="color:var(--status-down,#e74c3c);">Remove ONU</span></div>
-                    <div class="text-small text-muted mb-sm">Deletes this ONU and all its configuration from the OLT. Type REMOVE to confirm.</div>
-                    <div class="flex-row" style="gap:8px;">
-                        <input id="c-remove-confirm" class="input-field" placeholder="REMOVE" style="max-width:160px;">
-                        <button id="btn-remove" class="btn btn-muted" disabled>Remove from OLT</button>
+                <div class="card-box">
+                    ${sectionHeader('Current Configuration', 'info')}
+                    <div class="wrapper flex-col">
+                        <div class="text-small text-muted">As read from the OLT. Passwords are hidden.</div>
+                        <div id="cfg-sections"></div>
                     </div>
-                    <div id="remove-result" class="text-small" style="margin-top:8px;"></div>
                 </div>
+
+                <div id="cfg-log"></div>
+
+                <div class="card-box">
+                    ${sectionHeader('Remove ONU', 'alert')}
+                    <div class="wrapper flex-col">
+                        <div class="text-small text-muted">Deletes this ONU and all its configuration from the OLT. Type REMOVE to confirm.</div>
+                        <div class="flex-row" style="gap:8px;">
+                            <input id="c-remove-confirm" class="input-field" placeholder="REMOVE" style="max-width:160px;">
+                            <button id="btn-remove" class="btn btn-muted" disabled>Remove from OLT</button>
+                        </div>
+                        <div id="remove-result" class="text-small"></div>
+                    </div>
+                </div>
+
             </div>
+
         </div>
     `;
 
@@ -74,7 +87,10 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
     let structural = { possible: false };
     let log = null;
 
-    const showError = (m = '') => { $('cfg-error').textContent = m; };
+    const showError = (m = '') => {
+        $('cfg-error').textContent = m;
+        $('cfg-error').style.display = m ? '' : 'none';
+    };
     const setStatus = (m, color = '') => { $('cfg-status').textContent = m; $('cfg-status').style.color = color; };
 
     function updateNote() {
@@ -129,7 +145,7 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
             $('cfg-body').style.display = '';
             updateNote();
 
-            if (!log) log = mountConfigLog($('cfg-log'), { oltId, onuIndex });
+            if (!log) log = mountOnuConfigLog($('cfg-log'), { oltId, onuIndex });
         } catch (err) {
             if (!alive) return;
             $('cfg-loading').style.display = 'none';
@@ -150,7 +166,7 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
             log?.reload();
 
             if (!res.ok) {
-                setStatus(`Not saved: ${res.validation?.message ?? 'invalid change.'}`, 'var(--status-down,#e74c3c)');
+                setStatus(`Not saved: ${res.validation?.message ?? 'invalid change.'}`, 'var(--status-down)');
                 return;
             }
 
@@ -160,7 +176,7 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
 
             if (res.result.status === 'success' || res.result.status === 'applied_unsaved') await load();
         } catch (err) {
-            setStatus(err.message, 'var(--status-down,#e74c3c)');
+            setStatus(err.message, 'var(--status-down)');
         } finally {
             busy = false;
             $('btn-save').disabled = false;

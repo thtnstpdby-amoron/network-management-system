@@ -2,13 +2,13 @@ import { store } from '../core/store.js';
 import { hasAdminPrivileges } from '../utils/roles.js';
 import { oltSsh, escapeHtml } from '../utils/oltSsh.js';
 import { createOnuConfigForm } from '../components/onuConfigForm.js';
-import { mountConfigLog } from '../components/configLog.js';
+import { mountOnuConfigLog } from '../components/configLog.js';
 
 const DEFAULTS_KEY = (oltId) => `oltRegisterDefaults:${oltId}`;
 
 // Values worth remembering between registrations on the same OLT.
-const REMEMBERED = ['onuType', 'tcontProfile', 'downProfile', 'vlan', 'vlanProfile', 'style', 'securityMgmt'];
-const FALLBACK = { style: 'service', securityMgmt: true };
+const REMEMBERED = ['onuType', 'tcontName', 'tcontProfile', 'downProfile', 'vlan', 'vlanProfile', 'style', 'securityMgmt'];
+const FALLBACK = { style: 'service', securityMgmt: true, tcontName: 'HSI' };
 
 function loadDefaults(oltId) {
     try {
@@ -27,11 +27,11 @@ function saveDefaults(oltId, form) {
 }
 
 const STATUS = {
-    success: ['ONU registered and saved.', 'var(--status-up,#2ecc71)'],
-    applied_unsaved: ['ONU registered, but saving to flash failed. Run "write" on the OLT.', 'var(--status-warn,#f1c40f)'],
-    rolled_back: ['Registration failed and was rolled back. Nothing was left on the OLT.', 'var(--status-down,#e74c3c)'],
-    rollback_failed: ['Registration failed AND the rollback failed. Check this ONU on the OLT.', 'var(--status-down,#e74c3c)'],
-    failed: ['Registration failed. Nothing was changed.', 'var(--status-down,#e74c3c)']
+    success: ['ONU registered and saved.', 'var(--status-up)'],
+    applied_unsaved: ['ONU registered, but saving to flash failed. Run "write" on the OLT.', 'var(--status-warn)'],
+    rolled_back: ['Registration failed and was rolled back. Nothing was left on the OLT.', 'var(--status-down)'],
+    rollback_failed: ['Registration failed AND the rollback failed. Check this ONU on the OLT.', 'var(--status-down)'],
+    failed: ['Registration failed. Nothing was changed.', 'var(--status-down)']
 };
 
 export function renderOnuRegisterPage({ appView, routerId: oltId, params }) {
@@ -41,23 +41,27 @@ export function renderOnuRegisterPage({ appView, routerId: oltId, params }) {
     }
 
     appView.innerHTML = `
-        <div class="container flex-col w-fill">
-            <button id="btn-back" class="btn btn-muted w-hug mb-md">&lt; Back to new ONUs</button>
+        <div class="container flex-col">
 
-            <div class="wrapper justify-content flex-row mb-md">
-                <h4 class="text-mono">Register ONU</h4>
+            <button id="btn-back" class="btn btn-muted w-hug">
+                &lt; Back to new ONUs
+            </button>
+
+            <div class="head-container flex-row justify-content w-fill">
+                <h4 class="text-mono"> Register ONU </h4>
             </div>
 
             <div id="reg-form"></div>
 
-            <div class="flex-row" style="gap:8px; margin-top:12px; align-items:center;">
+            <div class="flex-row" style="gap:8px; align-items:center;">
                 <button id="btn-save" class="btn btn-primary">Save</button>
                 <button id="btn-cancel" class="btn btn-muted">Cancel</button>
             </div>
 
-            <div id="reg-status" class="text-small" style="margin-top:8px;" role="alert"></div>
+            <div id="reg-status" class="text-small" role="alert"></div>
 
-            <div id="reg-log" style="margin-top:12px;"></div>
+            <div id="reg-log"></div>
+
         </div>
     `;
 
@@ -70,7 +74,7 @@ export function renderOnuRegisterPage({ appView, routerId: oltId, params }) {
     const defaults = loadDefaults(oltId);
     form.write({
         slot: params.get('slot') ?? '', pon: params.get('pon') ?? '', serial: params.get('serial') ?? '',
-        onuType: defaults.onuType, tcontProfile: defaults.tcontProfile, downProfile: defaults.downProfile,
+        onuType: defaults.onuType, tcontName: defaults.tcontName, tcontProfile: defaults.tcontProfile, downProfile: defaults.downProfile,
         vlan: defaults.vlan, vlanProfile: defaults.vlanProfile, style: defaults.style, securityMgmt: defaults.securityMgmt !== false
     });
 
@@ -108,12 +112,12 @@ export function renderOnuRegisterPage({ appView, routerId: oltId, params }) {
 
             if (res.onuIndex) {
                 if (log) log.setOnuIndex(res.onuIndex);
-                else log = mountConfigLog($('reg-log'), { oltId, onuIndex: res.onuIndex });
+                else log = mountOnuConfigLog($('reg-log'), { oltId, onuIndex: res.onuIndex });
             }
 
             if (!res.ok) {
                 const reason = res.validation?.message ?? res.preflight?.errors?.join(' ') ?? 'Not saved.';
-                setStatus(`Not saved: ${reason}`, 'var(--status-down,#e74c3c)');
+                setStatus(`Not saved: ${reason}`, 'var(--status-down)');
                 return;
             }
 
@@ -127,7 +131,7 @@ export function renderOnuRegisterPage({ appView, routerId: oltId, params }) {
                 $('btn-cancel').textContent = 'Back to new ONUs';
             }
         } catch (err) {
-            setStatus(err.message, 'var(--status-down,#e74c3c)');
+            setStatus(err.message, 'var(--status-down)');
         } finally {
             busy = false;
             $('btn-save').disabled = false;

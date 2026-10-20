@@ -440,7 +440,7 @@ async function editOnu(olt, { onuIndex, form = {}, save = true }, { dryRun = fal
     // what the admin asked for, field by field
     const wanted = {
         name: str(form.name), description: str(form.description),
-        tcontProfile: str(form.tcontProfile), downProfile: str(form.downProfile),
+        tcontName: str(form.tcontName), tcontProfile: str(form.tcontProfile), downProfile: str(form.downProfile),
         vlan: str(form.vlan), style: str(form.style) || old.style,
         vlanProfile: str(form.vlanProfile),
         securityMgmt: form.securityMgmt === undefined ? old.securityMgmt : !!form.securityMgmt,
@@ -452,6 +452,7 @@ async function editOnu(olt, { onuIndex, form = {}, save = true }, { dryRun = fal
     const same = {
         name: wanted.name === str(old.name),
         description: wanted.description === str(old.description),
+        tcontName: wanted.tcontName === str(old.tcontName),
         tcontProfile: wanted.tcontProfile === str(old.tcontProfile),
         downProfile: wanted.downProfile === str(old.downProfile),
         vlan: wanted.vlan === str(old.vlan),
@@ -504,7 +505,7 @@ async function editOnu(olt, { onuIndex, form = {}, save = true }, { dryRun = fal
                 slot, pon, onuId,
                 onuType: wanted.onuType || ident.onuType, serial: wanted.serial || ident.serial,
                 name: wanted.name, description: wanted.description,
-                tcontProfile: wanted.tcontProfile, downProfile: wanted.downProfile, vlan: wanted.vlan,
+                tcontName: wanted.tcontName, tcontProfile: wanted.tcontProfile, downProfile: wanted.downProfile, vlan: wanted.vlan,
                 style: wanted.style, vlanProfile: wanted.vlanProfile, securityMgmt: wanted.securityMgmt,
                 pppoeUsername: wanted.pppoeUsername,
                 pppoePassword: wanted.pppoePassword || old.pppoePassword || '',

@@ -1,8 +1,10 @@
+import { sectionHeader } from '../utils/icons.js';
+
 // The ONU configuration form shared by "Register ONU" and "ONU configuration".
 // Three sections, one per CLI context: registration, ONU interface, ONU management.
 
 export const STRUCTURAL_FIELDS = [
-    'onuType', 'serial', 'tcontProfile', 'downProfile', 'vlan', 'style', 'vlanProfile', 'securityMgmt'
+    'onuType', 'serial', 'tcontName', 'tcontProfile', 'downProfile', 'vlan', 'style', 'vlanProfile', 'securityMgmt'
 ];
 
 function row(name, label, input) {
@@ -20,46 +22,54 @@ const num = (name, extra = '') => `<input id="cf-${name}" data-field="${name}" t
 export function createOnuConfigForm(container, { mode }) {
     const edit = mode === 'edit';
 
+    // Same section cards as the ONU details page: header with icon, body below.
     container.innerHTML = `
         <div class="container flex-resp">
-            <div class="card-box flex-col">
-                <div class="wrapper"><span class="text-base">Registration</span></div>
-                ${edit
-                    ? `<div class="text-small text-muted mb-sm" data-role="where"></div>`
-                    : row('slot', 'Slot', num('slot', 'min="1"')) + row('pon', 'PON port', num('pon', 'min="1"'))}
-                ${row('serial', 'Serial number', text('serial'))}
-                ${edit ? '' : row('onuId', 'ONU ID', `
-                    <div class="flex-row" style="gap:8px;">
-                        ${num('onuId', 'min="1" max="128"')}
-                        <button type="button" data-role="next-id" class="btn btn-muted text-small">Next free</button>
-                    </div>
-                    <div data-role="id-hint" class="text-small text-muted"></div>`)}
-                ${row('onuType', 'ONU type', text('onuType', 'placeholder="e.g. ZXHN-F609-V1.0"'))}
+            <div class="card-box">
+                ${sectionHeader('Registration', 'hash')}
+                <div class="wrapper flex-col">
+                    ${edit
+                        ? `<div class="text-small text-muted" data-role="where"></div>`
+                        : row('slot', 'Slot', num('slot', 'min="1"')) + row('pon', 'PON port', num('pon', 'min="1"'))}
+                    ${row('serial', 'Serial number', text('serial'))}
+                    ${edit ? '' : row('onuId', 'ONU ID', `
+                        <div class="flex-row" style="gap:8px;">
+                            ${num('onuId', 'min="1" max="128"')}
+                            <button type="button" data-role="next-id" class="btn btn-muted text-small">Next free</button>
+                        </div>
+                        <div data-role="id-hint" class="text-small text-muted"></div>`)}
+                    ${row('onuType', 'ONU type', text('onuType', 'placeholder="e.g. ZXHN-F609-V1.0"'))}
+                </div>
             </div>
 
-            <div class="card-box flex-col">
-                <div class="wrapper"><span class="text-base">ONU interface</span></div>
-                ${row('name', 'Name', text('name', 'placeholder="No spaces"'))}
-                ${row('description', 'Description', text('description'))}
-                ${row('tcontProfile', 'TCONT profile (upstream)', text('tcontProfile'))}
-                ${row('downProfile', 'Downstream traffic profile (optional)', text('downProfile'))}
-                ${row('vlan', 'VLAN', num('vlan', 'min="1" max="4094"'))}
+            <div class="card-box">
+                ${sectionHeader('ONU Interface', 'sliders')}
+                <div class="wrapper flex-col">
+                    ${row('name', 'Name', text('name', 'placeholder="No spaces"'))}
+                    ${row('description', 'Description', text('description'))}
+                    ${row('tcontName', 'TCONT name (optional, e.g. HSI)', text('tcontName'))}
+                    ${row('tcontProfile', 'TCONT profile (upstream)', text('tcontProfile', 'placeholder="e.g. NO-LIMIT-UP"'))}
+                    ${row('downProfile', 'Downstream traffic profile (optional)', text('downProfile'))}
+                    ${row('vlan', 'VLAN', num('vlan', 'min="1" max="4094"'))}
+                </div>
             </div>
 
-            <div class="card-box flex-col">
-                <div class="wrapper"><span class="text-base">ONU management</span></div>
-                ${row('style', 'Template', `
-                    <select id="cf-style" data-field="style" class="input-field w-fill" style="cursor:pointer;">
-                        <option value="service">Newer: service HSI + wan-ip</option>
-                        <option value="flow">Older: flow mode + pppoe</option>
-                    </select>`)}
-                ${row('pppoeUsername', 'PPPoE username (optional)', text('pppoeUsername', 'autocomplete="off"'))}
-                ${row('pppoePassword', 'PPPoE password', `<input id="cf-pppoePassword" data-field="pppoePassword" type="password" class="input-field w-fill" autocomplete="new-password">`)}
-                <div data-role="row-vlanProfile">${row('vlanProfile', 'VLAN profile (PPPoE WAN)', text('vlanProfile'))}</div>
-                <label data-role="row-security" class="text-small mb-sm" style="display:none;">
-                    <input id="cf-securityMgmt" data-field="securityMgmt" type="checkbox"> Apply the standard security-mgmt lines
-                </label>
-                <div data-role="lock-note" class="text-small text-muted"></div>
+            <div class="card-box">
+                ${sectionHeader('ONU Management', 'server')}
+                <div class="wrapper flex-col">
+                    ${row('style', 'Template', `
+                        <select id="cf-style" data-field="style" class="input-field w-fill" style="cursor:pointer;">
+                            <option value="service">Newer: service HSI + wan-ip</option>
+                            <option value="flow">Older: flow mode + pppoe</option>
+                        </select>`)}
+                    ${row('pppoeUsername', 'PPPoE username (optional)', text('pppoeUsername', 'autocomplete="off"'))}
+                    ${row('pppoePassword', 'PPPoE password', `<input id="cf-pppoePassword" data-field="pppoePassword" type="password" class="input-field w-fill" autocomplete="new-password">`)}
+                    <div data-role="row-vlanProfile">${row('vlanProfile', 'VLAN profile (PPPoE WAN)', text('vlanProfile'))}</div>
+                    <label data-role="row-security" class="text-small" style="display:none;">
+                        <input id="cf-securityMgmt" data-field="securityMgmt" type="checkbox"> Apply the standard security-mgmt lines
+                    </label>
+                    <div data-role="lock-note" class="text-small text-muted"></div>
+                </div>
             </div>
         </div>`;
 
@@ -80,7 +90,7 @@ export function createOnuConfigForm(container, { mode }) {
             slot: asNumber(field('slot')), pon: asNumber(field('pon')), onuId: asNumber(field('onuId')),
             serial: field('serial').value.trim(), onuType: field('onuType').value.trim(),
             name: field('name').value.trim(), description: field('description').value.trim(),
-            tcontProfile: field('tcontProfile').value.trim(), downProfile: field('downProfile').value.trim(),
+            tcontName: field('tcontName').value.trim(), tcontProfile: field('tcontProfile').value.trim(), downProfile: field('downProfile').value.trim(),
             vlan: asNumber(field('vlan')),
             style: field('style').value,
             pppoeUsername: field('pppoeUsername').value.trim(), pppoePassword: field('pppoePassword').value,
@@ -136,6 +146,7 @@ export function needsReprovision(current, loaded) {
     const s = (v) => (v === null || v === undefined ? '' : String(v).trim());
     const upper = (v) => s(v).toUpperCase();
 
+    if (s(current.tcontName) !== s(loaded.tcontName)) return true;
     if (s(current.tcontProfile) !== s(loaded.tcontProfile)) return true;
     if (s(current.downProfile) !== s(loaded.downProfile)) return true;
     if (s(current.vlan) !== s(loaded.vlan)) return true;

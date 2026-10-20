@@ -105,6 +105,7 @@ function normalizeRegister(input) {
         serial: check('serial', String(input.serial ?? ''), 'serial').toUpperCase(),
         name: check('name', String(input.name ?? ''), 'name'),
         description: optional('description', input.description, 'description'),
+        tcontName: optional('profile', input.tcontName, 'tcontName'),
         tcontProfile: check('profile', String(input.tcontProfile ?? ''), 'tcontProfile'),
         downProfile: optional('profile', input.downProfile, 'downProfile'),
         securityMgmt: style === 'flow' && input.securityMgmt !== false,
@@ -128,7 +129,9 @@ function buildRegisterPlan(input) {
     steps.push(step(`interface ${onuIf}`, 'onu-if'));
     steps.push(step(`name ${p.name}`, 'onu-if'));
     if (p.description) steps.push(step(`description ${p.description}`, 'onu-if'));
-    steps.push(step(`tcont 1 profile ${p.tcontProfile}`, 'onu-if'));
+    steps.push(step(p.tcontName
+        ? `tcont 1 name ${p.tcontName} profile ${p.tcontProfile}`
+        : `tcont 1 profile ${p.tcontProfile}`, 'onu-if'));
     steps.push(step('gemport 1 tcont 1', 'onu-if'));
     if (p.downProfile) steps.push(step(`gemport 1 traffic-limit downstream ${p.downProfile}`, 'onu-if'));
     steps.push(step(`service-port 1 vport 1 user-vlan ${p.vlan} vlan ${p.vlan}`, 'onu-if'));
@@ -333,7 +336,8 @@ function parseOnuForm(text) {
     return {
         name: pick(/^\s*name\s+(\S.*?)\s*$/im),
         description: pick(/^\s*description\s+(\S.*?)\s*$/im),
-        tcontProfile: pick(/^\s*tcont\s+\d+\s+profile\s+(\S+)/im),
+        tcontName: pick(/^\s*tcont\s+\d+\s+name\s+(\S+)\s+profile\s+\S+/im),
+        tcontProfile: pick(/^\s*tcont\s+\d+(?:\s+name\s+\S+)?\s+profile\s+(\S+)/im),
         downProfile: pick(/gemport\s+\d+\s+traffic-limit\s+downstream\s+(\S+)/i),
         vlan: sp ? Number(sp[2]) : null,
         userVlan: sp ? Number(sp[1]) : null,

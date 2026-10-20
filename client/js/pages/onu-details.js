@@ -245,7 +245,7 @@ export function renderOnuDetailsPage({
                     </div>
                 </div>
 
-                <div id="pppoe-section"></div>
+                <div id="pppoe-section" class="card-box"></div>
             </div>
 
             <div class="wrapper flex-col">

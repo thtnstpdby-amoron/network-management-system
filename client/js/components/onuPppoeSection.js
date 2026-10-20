@@ -2,6 +2,7 @@ import { store } from '../core/store.js';
 import { oltSsh, escapeHtml, formatTime } from '../utils/oltSsh.js';
 import { openPppoeModal } from '../pages/pppoe.js';
 import { openPingWindow } from './pingTool.js';
+import { sectionHeader } from '../utils/icons.js';
 
 const MASK = '••••••••';
 const REVEAL_MS = 15000;
@@ -21,6 +22,9 @@ async function request(url, options = {}) {
 // by the NMS) and, for ZTE, the login stored in the OLT are shown together:
 // one username, one password, and the IP once the account is matched.
 export function mountOnuPppoeSection(container, { oltId, onuIndex, canAdmin }) {
+    container.classList.add('card-box');
+
+    const header = sectionHeader('PPPoE', 'wifi');
     let onu = null;
     let isZte = false;
     let oltData = null;          // { username, passwordSet, vlanProfile, services, readAt } from the OLT
@@ -100,9 +104,9 @@ export function mountOnuPppoeSection(container, { oltId, onuIndex, canAdmin }) {
             .map(r => `<option value="${escapeHtml(r.id)}">${escapeHtml(r.name)}</option>`).join('');
 
         container.innerHTML = `
-            <div class="card-box flex-col" style="gap:10px;">
-                <div class="wrapper"><span class="text-base">PPPoE</span></div>
-                <p class="text-small text-muted">Link this ONU to a PPPoE account so its session shows up here.</p>
+            ${header}
+            <div class="wrapper flex-col">
+                <div class="text-small text-muted">Link this ONU to a PPPoE account so its session shows up here.</div>
                 <div class="input-group w-fill">
                     <label class="text-small text-muted mb-xs" style="display:block;">Router</label>
                     <select data-role="router" class="input-field w-fill">
@@ -114,7 +118,7 @@ export function mountOnuPppoeSection(container, { oltId, onuIndex, canAdmin }) {
                     <input data-role="user" class="input-field w-fill" list="pppoe-user-options" placeholder="e.g. customer123">
                     <datalist id="pppoe-user-options"></datalist>
                 </div>
-                <div class="text-small" style="color:var(--status-down,#e74c3c);">${escapeHtml(error)}</div>
+                <div class="text-small" style="color:var(--status-down);">${escapeHtml(error)}</div>
                 <div class="flex-row" style="gap:8px;">
                     <button data-role="link" class="btn btn-primary text-small">Link Account</button>
                     ${onu?.pppoeUsername ? '<button data-role="cancel" class="btn btn-muted text-small">Cancel</button>' : ''}
@@ -154,10 +158,10 @@ export function mountOnuPppoeSection(container, { oltId, onuIndex, canAdmin }) {
         // linked, but the router has no such account right now
         if (linked && !account) {
             container.innerHTML = `
-                <div class="card-box flex-col" style="gap:10px;">
-                    <div class="wrapper"><span class="text-base">PPPoE</span></div>
-                    <p class="text-small">Linked to <strong>${escapeHtml(onu.pppoeUsername)}</strong> on router <strong>${escapeHtml(router?.name || onu.pppoeRouterId)}</strong>,
-                    but that account wasn't found there right now. It may have been deleted, or the router hasn't reported back yet.</p>
+                ${header}
+                <div class="wrapper flex-col">
+                    <div class="text-small">Linked to <strong>${escapeHtml(onu.pppoeUsername)}</strong> on router <strong>${escapeHtml(router?.name || onu.pppoeRouterId)}</strong>,
+                    but that account wasn't found there right now. It may have been deleted, or the router hasn't reported back yet.</div>
                     ${canAdmin ? `<div class="flex-row" style="gap:8px;">
                         <button data-role="create" class="btn btn-primary text-small">Create It Now</button>
                         <button data-role="unlink" class="btn btn-muted text-small">Unlink</button>
@@ -172,8 +176,11 @@ export function mountOnuPppoeSection(container, { oltId, onuIndex, canAdmin }) {
         // not linked, and nothing else to show
         if (!linked && !oltData?.username) {
             if (canAdmin) return renderLinkForm();
-            container.innerHTML = `<div class="card-box"><div class="wrapper"><span class="text-base">PPPoE</span></div>
-                <p class="text-small text-muted">No PPPoE account is linked to this ONU yet.</p></div>`;
+            container.innerHTML = `
+                ${header}
+                <div class="wrapper flex-col">
+                    <div class="text-small text-muted">No PPPoE account is linked to this ONU yet.</div>
+                </div>`;
             return;
         }
 
@@ -190,15 +197,14 @@ export function mountOnuPppoeSection(container, { oltId, onuIndex, canAdmin }) {
         const passwordCell = `<span class="text-mono">${revealed !== null ? escapeHtml(revealed) : MASK}</span>${
             showPassword ? ` <button data-role="reveal" class="btn btn-muted text-small" style="margin-left:8px;">${revealed !== null ? 'Hide' : 'Show'}</button>` : ''}`;
 
+        const statusCell = `<span style="display:inline-block; background-color:${color}; width:10px; height:10px; border-radius:50%; margin-right:6px;"></span>${label}`;
+
         container.innerHTML = `
-            <div class="card-box flex-col" style="gap:4px;">
-                <div class="wrapper flex-row" style="align-items:center; gap:8px;">
-                    <span class="text-base">PPPoE</span>
-                    <span style="background-color:${color}; width:10px; height:10px; border-radius:50%; flex-shrink:0;"></span>
-                    <span class="text-small text-muted">${label}</span>
-                </div>
+            ${header}
+            <div class="wrapper flex-col">
                 <table class="data-table">
                     <tbody>
+                        ${row('Status', statusCell)}
                         ${row('Username', `<span class="text-mono">${escapeHtml(username)}</span>`)}
                         ${canAdmin ? row('Password', passwordCell) : ''}
                         ${row('IP Address', escapeHtml(ip))}
@@ -214,9 +220,9 @@ export function mountOnuPppoeSection(container, { oltId, onuIndex, canAdmin }) {
                 </table>
                 ${!account && oltData?.username ? '<div class="text-small text-muted">Login read from the OLT. It is not linked to a router account yet.</div>' : ''}
                 ${isZte && oltError ? `<div class="text-small text-muted">${escapeHtml(oltError)}</div>` : ''}
-                ${error ? `<div class="text-small" style="color:var(--status-down,#e74c3c);">${escapeHtml(error)}</div>` : ''}
+                ${error ? `<div class="text-small" style="color:var(--status-down);">${escapeHtml(error)}</div>` : ''}
 
-                ${canAdmin ? `<div class="flex-row mt-sm" style="gap:8px; flex-wrap:wrap;">
+                ${canAdmin ? `<div class="flex-row" style="gap:8px; flex-wrap:wrap;">
                     ${account ? `
                         <button data-role="edit" class="btn btn-muted text-small">Edit Account</button>
                         <button data-role="toggle" class="btn btn-muted text-small">${disabled ? 'Enable' : 'Disable'}</button>
