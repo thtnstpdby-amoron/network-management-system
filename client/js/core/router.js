@@ -16,6 +16,7 @@ import { renderMyAccountPage } from '../pages/my-account.js';
 import { initializePushNotifications } from './push.js';
 import { renderActivityLogPage } from '../pages/activity-log.js';
 import { store } from './store.js';
+import { renderOltPonParametersPage } from '../pages/olt-pon-parameters.js';
 
 const routes = {
     '#/router-details': renderRouterDetailsPage,
@@ -90,6 +91,16 @@ function handleRouting() {
             appView,
             routerId: decodeURIComponent(onuConfigMatch[1]),
             onuIndex: decodeURIComponent(onuConfigMatch[2])
+        });
+        return;
+    }
+
+    const ponParametersMatch = path.match(/^#\/olt\/([^/]+)\/pon-parameters$/);
+
+    if (ponParametersMatch) {
+        currentViewCleanup = renderOltPonParametersPage({
+            appView,
+            routerId: decodeURIComponent(ponParametersMatch[1]) // In your app, routerId acts as the generic deviceId
         });
         return;
     }

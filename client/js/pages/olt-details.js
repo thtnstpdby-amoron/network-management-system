@@ -312,6 +312,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                     ${canManagePppoe ? '<button id="btn-open-config-log" class="btn btn-primary w-hug" style="display:none;">Config log</button>' : ''}
                     ${canManagePppoe ? '<button id="btn-open-discovery" class="btn btn-primary w-hug" style="display:none;">New ONUs</button>' : ''}
                     ${canManagePppoe ? '<button id="btn-open-bindings" class="btn btn-primary w-hug">Bindings</button>' : ''}
+                    ${canManagePppoe ? '<button id="btn-open-pon-parameters" class="btn btn-primary w-hug">PON Parameters</button>' : ''}
                 </div>
             </div>
 
@@ -923,6 +924,10 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
 
     document.getElementById('btn-open-bindings')?.addEventListener('click', () => {
         window.location.hash = `#/olt/${encodeURIComponent(oltId)}/bindings`;
+    });
+
+    document.getElementById('btn-open-pon-parameters')?.addEventListener('click', () => {
+        window.location.hash = `#/olt/${encodeURIComponent(oltId)}/pon-parameters`;
     });
 
     document.getElementById('onu-search').value = searchTerm;

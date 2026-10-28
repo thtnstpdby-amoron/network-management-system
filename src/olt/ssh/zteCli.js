@@ -1,9 +1,3 @@
-// ZTE C300/C320 (ZXAN) CLI knowledge: command builders, output classification
-// and parsers. Everything here is pure (no I/O) so it can be unit tested.
-//
-// Command syntax was cross-checked against public ZTE guides and the user's
-// own OLT output. Items marked VERIFY were not confirmed on the target OLT yet.
-
 const MAX_SLOT = 30;
 const MAX_PON = 32;
 const MAX_ONU_ID = 255;
@@ -48,8 +42,8 @@ function parseOnuIndex(index) {
 // ---------------------------------------------------------------- commands
 
 const commands = {
-    disablePaging: () => 'terminal length 0',                 // VERIFY: may be rejected, that is fine
-    version: () => 'show version-running',                    // `show version` is ambiguous on ZXAN
+    disablePaging: () => 'terminal length 0',
+    version: () => 'show version-running',
     cards: () => 'show card',
     clock: () => 'show clock',
 
@@ -78,7 +72,12 @@ const commands = {
             `show running-config interface ${ifName}`,
             `show running-config-interface ${ifName.replace('gpon-onu_', 'gpon_onu-')}`
         ];
-    }
+    },
+    vlanSummary: () => 'show vlan summary',
+    tcontProfiles: () => 'show gpon profile tcont',
+    trafficProfiles: () => 'show gpon profile traffic',
+    vlanProfiles: () => 'show gpon onu profile vlan',
+    onuTypes: () => 'show onu-type gpon'
 };
 
 // ------------------------------------------------------------ read-only guard
@@ -333,6 +332,137 @@ function summarizeOnuConfig(output) {
     };
 }
 
+function parseVlanSummary(output) {
+    const vlans = [];
+    const lines = String(output).split(/\r?\n/);
+    
+    for (const line of lines) {
+        const trimmed = line.trim();
+        // The data line only contains digits, commas, and hyphens
+        if (/^[0-9,\-]+$/.test(trimmed)) {
+            const parts = trimmed.split(',');
+            for (const part of parts) {
+                if (part.includes('-')) {
+                    const [start, end] = part.split('-').map(Number);
+                    for (let i = start; i <= end; i++) {
+                        vlans.push(i);
+                    }
+                } else {
+                    vlans.push(Number(part));
+                }
+            }
+        }
+    }
+    
+    // Return a clean, sorted array of numbers: [1, 118, 120, 255, 555, 4091, 4092, 4094]
+    return vlans.sort((a, b) => a - b);
+}
+
+function parseTcontProfiles(output) {
+    const profiles = [];
+    const lines = String(output).split(/\r?\n/);
+    let current = null;
+
+    for (const rawLine of lines) {
+        const line = rawLine.trim();
+        const nameMatch = /^Profile\s+name\s*:\s*(\S+)/i.exec(line);
+
+        if (nameMatch) {
+            current = { name: nameMatch[1] };
+            profiles.push(current);
+            continue;
+        }
+
+        // Match the data row that starts with the Type digit
+        if (current && /^\d+/.test(line)) {
+            const parts = line.split(/\s+/);
+            current.type = Number(parts[0]);
+            current.fbw = Number(parts[1]);
+            current.abw = Number(parts[2]);
+            current.mbw = Number(parts[3]);
+            current = null; // Close current profile parsing
+        }
+    }
+    
+    return profiles;
+}
+
+function parseTrafficProfiles(output) {
+    const profiles = [];
+    const lines = String(output).split(/\r?\n/);
+    let current = null;
+
+    for (const rawLine of lines) {
+        const line = rawLine.trim();
+        const nameMatch = /^Profile\s+name\s*:\s*(\S+)/i.exec(line);
+
+        if (nameMatch) {
+            current = { name: nameMatch[1] };
+            profiles.push(current);
+            continue;
+        }
+
+        // Match the data row that starts with the SIR digit
+        if (current && /^\d+/.test(line)) {
+            const parts = line.split(/\s+/);
+            current.sir = Number(parts[0]);
+            current.pir = Number(parts[1]);
+            current = null; // Close current profile parsing
+        }
+    }
+    
+    return profiles;
+}
+
+function parseVlanProfiles(output) {
+    const profiles = [];
+    const lines = String(output).split(/\r?\n/);
+    let current = null;
+
+    for (const line of lines) {
+        const nameMatch = /^Profile\s+name\s*:\s*(\S+)/i.exec(line);
+        
+        if (nameMatch) {
+            current = { name: nameMatch[1] };
+            profiles.push(current);
+            continue;
+        }
+        
+        if (current) {
+            const tagMatch = /^Tag\s+mode\s*:\s*(\S+)/i.exec(line);
+            if (tagMatch) current.tagMode = tagMatch[1];
+
+            const cvlanMatch = /^CVLAN\s*:\s*(\d+)/i.exec(line);
+            if (cvlanMatch) current.cvlan = Number(cvlanMatch[1]);
+        }
+    }
+    
+    return profiles;
+}
+
+function parseOnuTypes(output) {
+    const types = [];
+    const lines = String(output).split(/\r?\n/);
+    let current = null;
+
+    for (const line of lines) {
+        const nameMatch = /^ONU\s+type\s+name\s*:\s*(\S+)/i.exec(line);
+        
+        if (nameMatch) {
+            current = { name: nameMatch[1], description: '' };
+            types.push(current);
+            continue;
+        }
+        
+        if (current) {
+            const descMatch = /^Description\s*:(.*)/i.exec(line);
+            if (descMatch) current.description = descMatch[1].trim();
+        }
+    }
+    
+    return types;
+}
+
 function cli_unwrap(text) { return unwrap(text); }
 
 module.exports = {
@@ -355,5 +485,10 @@ module.exports = {
     parseVersion,
     parseOnuConfig,
     summarizeOnuConfig,
-    redactSecrets
+    redactSecrets,
+    parseVlanSummary,
+    parseTcontProfiles,
+    parseTrafficProfiles,
+    parseVlanProfiles,
+    parseOnuTypes
 };

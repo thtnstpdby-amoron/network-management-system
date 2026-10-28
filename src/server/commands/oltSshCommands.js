@@ -76,6 +76,20 @@ module.exports = {
         run('register', cmd, ctx, (olt) =>
             oltSsh.registerOnu(olt, cmd.form ?? {}, { dryRun: cmd.dryRun === true, actor: actorOf(ctx) })),
 
+    // Gets all profiles for the UI dropdowns
+    'olt-get-profiles': (cmd, ctx) =>
+        run('get-profiles', cmd, ctx, (olt) => oltSsh.getRegistrationProfiles(olt)),
+
+    // UI payload example: { action: 'olt-add-profile', oltId: 1, target: 'tcont', data: { name: 'UP-1G', type: 4, bw: 1000000 } }
+    'olt-add-profile': (cmd, ctx) =>
+        run('add-profile', cmd, ctx, (olt) => 
+            oltSsh.addProfile(olt, { target: cmd.target, data: cmd.data }, { dryRun: cmd.dryRun === true, actor: actorOf(ctx) })),
+
+    // UI payload example: { action: 'olt-remove-profile', oltId: 1, target: 'tcont', nameOrId: 'UP-1G' }
+    'olt-remove-profile': (cmd, ctx) =>
+        run('remove-profile', cmd, ctx, (olt) => 
+            oltSsh.removeProfile(olt, { target: cmd.target, nameOrId: cmd.nameOrId }, { dryRun: cmd.dryRun === true, actor: actorOf(ctx) })),
+
     // Writes validate and preflight on the backend and then apply in one go.
     // dryRun is only used when a caller explicitly asks for it.
     'olt-edit-onu': (cmd, ctx) =>

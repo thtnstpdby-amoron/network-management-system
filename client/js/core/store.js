@@ -375,4 +375,23 @@ export const store = {
             id
         });
     },
+
+    // Fetch the live profiles
+    getOltProfiles(oltId) {
+        this.send('olt-get-profiles', { oltId }, { waitForOpen: true });
+    },
+
+    // Add a new profile
+    // target: 'tcont' | 'traffic' | 'vlan' | 'vlan-profile' | 'onu-type'
+    // data: { name: 'UP-1G', type: 4, bw: 1000000, ... }
+    addOltProfile(oltId, target, data) {
+        this.send('olt-add-profile', { oltId, target, data }, { waitForOpen: true });
+    },
+
+    // Remove a profile
+    // target: 'tcont' | 'traffic' | 'vlan' | 'vlan-profile' | 'onu-type'
+    // nameOrId: 'UP-1G' or 118
+    removeOltProfile(oltId, target, nameOrId) {
+        this.send('olt-remove-profile', { oltId, target, nameOrId }, { waitForOpen: true });
+    }
 };

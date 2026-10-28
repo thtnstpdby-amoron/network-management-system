@@ -415,6 +415,101 @@ function buildReprovisionPlan({ oldForm, newForm }) {
     };
 }
 
+
+//profiles & onu types
+function buildProfilePlan(target, data, { save = true } = {}) {
+    const steps = [step('configure terminal', 'config')];
+
+    switch (target) {
+        case 'vlan':
+            // data requires: id
+            steps.push(step(`vlan ${data.id}`, 'config'));
+            break;
+            
+        case 'tcont':
+            // data requires: name, type, bw
+            steps.push(step(`gpon profile tcont ${data.name} type ${data.type} maximum ${data.bw}`, 'config'));
+            break;
+            
+        case 'traffic':
+            // data requires: name, sir, pir
+            steps.push(step(`gpon profile traffic ${data.name} sir ${data.sir} pir ${data.pir}`, 'config'));
+            break;
+            
+        case 'vlan-profile':
+            // data requires: name, vlan
+            steps.push(step('gpon', 'gpon-mode'));
+            steps.push(step(`onu profile vlan ${data.name} tag-mode tag cvlan ${data.vlan}`, 'gpon-mode'));
+            steps.push(step('exit', 'gpon-mode'));
+            break;
+            
+        case 'onu-type':
+            // data requires: name, description (optional)
+            steps.push(step('pon', 'pon-mode'));
+            // Create the type
+            steps.push(step(`onu-type ${data.name} gpon`, 'pon-mode'));
+            if (data.description) {
+                steps.push(step(`onu-type ${data.name} gpon description ${data.description}`, 'pon-mode'));
+            }
+            steps.push(step('exit', 'pon-mode'));
+            break;
+            
+        default:
+            throw new PlanError(`Unknown profile target: ${target}`, 'target');
+    }
+
+    steps.push(step('exit', 'config'));
+    if (save) steps.push(step('write', 'exec'));
+
+    return {
+        kind: `add-${target}`,
+        steps,
+        preview: steps.map(s => mask(s.command))
+    };
+}
+
+function buildRemoveProfilePlan(target, nameOrId, { save = true } = {}) {
+    const steps = [step('configure terminal', 'config')];
+
+    switch (target) {
+        case 'vlan':
+            steps.push(step(`no vlan ${nameOrId}`, 'config'));
+            break;
+            
+        case 'tcont':
+            steps.push(step(`no gpon profile tcont ${nameOrId}`, 'config'));
+            break;
+            
+        case 'traffic':
+            steps.push(step(`no gpon profile traffic ${nameOrId}`, 'config'));
+            break;
+            
+        case 'vlan-profile':
+            steps.push(step('gpon', 'gpon-mode'));
+            steps.push(step(`no onu profile vlan ${nameOrId}`, 'gpon-mode'));
+            steps.push(step('exit', 'gpon-mode'));
+            break;
+            
+        case 'onu-type':
+            steps.push(step('pon', 'pon-mode'));
+            steps.push(step(`no onu-type ${nameOrId} gpon`, 'pon-mode'));
+            steps.push(step('exit', 'pon-mode'));
+            break;
+            
+        default:
+            throw new PlanError(`Unknown profile target: ${target}`, 'target');
+    }
+
+    steps.push(step('exit', 'config'));
+    if (save) steps.push(step('write', 'exec'));
+
+    return {
+        kind: `remove-${target}`,
+        steps,
+        preview: steps.map(s => mask(s.command))
+    };
+}
+
 module.exports = {
     PlanError,
     parseOnuForm,
@@ -425,5 +520,7 @@ module.exports = {
     buildEditPlan,
     buildUndoSteps,
     mask,
-    SECURITY_MGMT_LINES
+    SECURITY_MGMT_LINES,
+    buildProfilePlan,
+    buildRemoveProfilePlan
 };

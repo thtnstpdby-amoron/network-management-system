@@ -266,6 +266,59 @@ async function getOnuPppoe(olt, slot, pon, onuId, { reveal = false } = {}) {
     };
 }
 
+async function getRegistrationProfiles(olt) {
+    const cli = cliFor(olt);
+    
+    // We can use Promise.all to keep the code clean. 
+    // Under the hood, your OltSshSession's `this._enqueue` and `this.pending++` 
+    // will safely serialize these into the terminal stream so they don't collide.
+    const [vlans, tconts, traffic, vlanProfiles, onuTypes] = await Promise.all([
+        read(olt, cli.commands.vlanSummary()),
+        read(olt, cli.commands.tcontProfiles()),
+        read(olt, cli.commands.trafficProfiles()),
+        read(olt, cli.commands.vlanProfiles()),
+        read(olt, cli.commands.onuTypes())
+    ]);
+
+    return {
+        vlans: cli.parseVlanSummary(vlans.output),
+        tconts: cli.parseTcontProfiles(tconts.output),
+        traffic: cli.parseTrafficProfiles(traffic.output),
+        vlanProfiles: cli.parseVlanProfiles(vlanProfiles.output),
+        onuTypes: cli.parseOnuTypes(onuTypes.output)
+    };
+}
+
+async function addProfile(olt, { target, data }, { dryRun = false, actor = null } = {}) {
+    let plan;
+    try {
+        plan = zteConfig.buildProfilePlan(target, data);
+    } catch (err) {
+        return planErrorResult(err);
+    }
+
+    const base = { ok: true, preview: plan.preview };
+    if (dryRun) return base;
+
+    const result = await executePlan(olt, plan, { actor });
+    return { ...base, applied: true, result };
+}
+
+async function removeProfile(olt, { target, nameOrId }, { dryRun = false, actor = null } = {}) {
+    let plan;
+    try {
+        plan = zteConfig.buildRemoveProfilePlan(target, nameOrId);
+    } catch (err) {
+        return planErrorResult(err);
+    }
+
+    const base = { ok: true, preview: plan.preview };
+    if (dryRun) return base;
+
+    const result = await executePlan(olt, plan, { actor });
+    return { ...base, applied: true, result };
+}
+
 // ------------------------------------------------------ plans & execution
 
 function planErrorResult(err) {
@@ -542,4 +595,4 @@ async function removeOnu(olt, { onuIndex, save = true }, { dryRun = true, actor 
 
 module.exports = {
     testConnection, getCards, getUncfg, getPonOnus, getOnuConfig, getOnuPppoe,
-    registerOnu, editOnu, removeOnu, readOnuConfigRaw, sessionFor, isBusy, closeOlt, closeAll, OltCliError };
+    registerOnu, editOnu, removeOnu, readOnuConfigRaw, sessionFor, isBusy, closeOlt, closeAll, OltCliError, getRegistrationProfiles, addProfile, removeProfile };
