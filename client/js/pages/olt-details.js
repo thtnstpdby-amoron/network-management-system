@@ -6,6 +6,7 @@ import { createWindow } from '../components/windows.js';
 import { createLocationPicker } from '../components/locationPicker.js';
 import { showContextMenu } from '../components/contextMenu.js';
 import { canEditTopology, hasAdminPrivileges } from '../utils/roles.js';
+import { oltSsh } from '../utils/oltSsh.js';
 
 async function request(url, options = {}) {
     const response = await fetch(url, {
@@ -353,6 +354,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                         <div id="onu-bulk-bar" class="flex-row" style="display:none; position:fixed; left:50%; bottom:24px; transform:translateX(-50%); align-items:center; gap:10px; padding:10px 16px; background:var(--bg-surface); border-radius:var(--radius-md); border:1px solid var(--border-color); box-shadow:0 4px 16px rgba(0,0,0,0.25); z-index:200;">
                             <span id="onu-bulk-count" class="text-small"></span>
                             <button id="btn-bulk-assign" class="btn btn-primary text-small">Assign to ODP...</button>
+                            ${canManagePppoe ? '<button id="btn-bulk-delete" class="btn text-small" style="background-color:var(--status-down); color:#fff;">Delete ONUs</button>' : ''}
                             <button id="btn-bulk-clear" class="btn btn-muted text-small">Clear selection</button>
                         </div>
 
@@ -366,8 +368,10 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                             </select>
                         </div>
 
-                        <div>
-                            <div id="onu-filter-nav" style="padding:0 10px 10px; gap:8px;"></div>
+                        <!-- Filter Nav Bar & Delete Button -->
+                        <div class="flex-row justify-content w-fill" style="padding:0 10px 10px; align-items:center;">
+                            <div id="onu-filter-nav" style="gap:8px;"></div>
+                            ${canManagePppoe ? '<button id="btn-delete-selected" class="btn text-small" style="display:none; margin-left:auto; background-color:var(--status-down); color:#fff;">Delete Selected</button>' : ''}
                         </div>
 
                         <table class="data-table">
@@ -435,12 +439,57 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         }
 
         const bar = document.getElementById('onu-bulk-bar');
+        const btnDeleteSelected = document.getElementById('btn-delete-selected');
 
         if (canManage && selected.size > 0) {
             bar.style.display = 'flex';
             document.getElementById('onu-bulk-count').textContent = `${selected.size} selected`;
+            
+            if (btnDeleteSelected) {
+                btnDeleteSelected.style.display = '';
+                btnDeleteSelected.textContent = `Delete Selected (${selected.size})`;
+            }
         } else {
             bar.style.display = 'none';
+            if (btnDeleteSelected) {
+                btnDeleteSelected.style.display = 'none';
+            }
+        }
+    }
+
+    async function handleBulkDelete() {
+        if (selected.size === 0) return;
+        const targets = Array.from(selected);
+        const count = targets.length;
+
+        if (!confirm(`Are you sure you want to delete ${count} selected ONU(s) from the OLT? This will remove all their configurations from the OLT flash.`)) {
+            return;
+        }
+
+        showError('Deleting selected ONUs from OLT...');
+        let successCount = 0;
+        let failCount = 0;
+
+        for (const onuIndex of targets) {
+            try {
+                const res = await oltSsh('olt-remove-onu', { oltId, onuIndex }, { timeoutMs: 120000 });
+                if (res.result?.status === 'success' || res.result?.status === 'applied_unsaved') {
+                    successCount++;
+                } else {
+                    failCount++;
+                }
+            } catch (err) {
+                failCount++;
+            }
+        }
+
+        clearSelection();
+        store.getOltDetail(oltId);
+
+        if (failCount > 0) {
+            showError(`Bulk removal completed: ${successCount} removed, ${failCount} failed.`);
+        } else {
+            showError('');
         }
     }
 
@@ -536,6 +585,10 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                         label: `Assign to ODP${targets.length > 1 ? ` (${targets.length} ONUs)` : ''}`,
                         action: () => openAssignFlow(targets),
                     },
+                    {
+                        label: `Delete ONU${targets.length > 1 ? `s (${targets.length})` : ''}`,
+                        action: () => handleBulkDelete(),
+                    }
                 ]);
             });
         },
@@ -984,6 +1037,8 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         openAssignFlow(Array.from(selected));
     });
 
+    document.getElementById('btn-delete-selected')?.addEventListener('click', handleBulkDelete);
+    document.getElementById('btn-bulk-delete')?.addEventListener('click', handleBulkDelete);
     document.getElementById('btn-bulk-clear').addEventListener('click', clearSelection);
 
     const safeRender = () => {

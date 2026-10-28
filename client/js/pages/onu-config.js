@@ -32,10 +32,11 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
                 &lt; Back to ONU
             </button>
 
-            <div class="head-container flex-row justify-content w-fill">
+            <div class="head-container flex-row justify-content w-fill" style="align-items:center;">
                 <h4 class="text-mono"> ONU Configuration </h4>
                 <div class="flex-row" style="gap:8px;">
                     <button id="btn-reload" class="btn btn-primary"> Reload </button>
+                    <button id="btn-remove" class="btn text-small" style="background-color:var(--status-down); color:#fff;"> Delete ONU </button>
                 </div>
             </div>
 
@@ -61,18 +62,6 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
                 </div>
 
                 <div id="cfg-log"></div>
-
-                <div class="card-box">
-                    ${sectionHeader('Remove ONU', 'alert')}
-                    <div class="wrapper flex-col">
-                        <div class="text-small text-muted">Deletes this ONU and all its configuration from the OLT. Type REMOVE to confirm.</div>
-                        <div class="flex-row" style="gap:8px;">
-                            <input id="c-remove-confirm" class="input-field" placeholder="REMOVE" style="max-width:160px;">
-                            <button id="btn-remove" class="btn btn-muted" disabled>Remove from OLT</button>
-                        </div>
-                        <div id="remove-result" class="text-small"></div>
-                    </div>
-                </div>
 
             </div>
 
@@ -185,10 +174,12 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
     }
 
     async function remove() {
-        if (busy || $('c-remove-confirm').value !== 'REMOVE') return;
+        if (busy) return;
+        if (!confirm(`Are you sure you want to delete this ONU from the OLT?`)) return;
+
         busy = true;
         $('btn-remove').disabled = true;
-        $('remove-result').textContent = 'Removing…';
+        setStatus('Removing ONU…', 'var(--status-warn)');
 
         try {
             const res = await oltSsh('olt-remove-onu', { oltId, onuIndex }, { timeoutMs: 120000 });
@@ -196,19 +187,16 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
                 window.location.hash = `#/olt-details?id=${encodeURIComponent(oltId)}`;
                 return;
             }
-            $('remove-result').textContent = `Failed: ${res.result?.failure?.error ?? 'unknown error'}`;
+            setStatus(`Failed: ${res.result?.failure?.error ?? 'unknown error'}`, 'var(--status-down)');
         } catch (err) {
-            $('remove-result').textContent = err.message;
+            setStatus(err.message, 'var(--status-down)');
         } finally {
             busy = false;
-            $('btn-remove').disabled = $('c-remove-confirm').value !== 'REMOVE';
+            if ($('btn-remove')) $('btn-remove').disabled = false;
         }
     }
 
     form.onChange(updateNote);
-    $('c-remove-confirm').addEventListener('input', () => {
-        $('btn-remove').disabled = $('c-remove-confirm').value !== 'REMOVE';
-    });
     $('btn-save').onclick = save;
     $('btn-remove').onclick = remove;
     $('btn-reload').onclick = load;
