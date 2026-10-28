@@ -1,4 +1,4 @@
-import { oltSsh, escapeHtml } from '../core/oltSsh.js';
+import { oltSsh, escapeHtml } from '../utils/oltSsh.js';
 // Import your modal/window builder if you want to use it for the "Add" forms
 import { openFormWindow } from '../components/windows.js'; 
 
