@@ -1,13 +1,22 @@
-import { oltSsh } from '../utils/oltSsh.js';
+import { oltSsh } from '../core/oltSsh.js';
 import { openFormWindow } from '../components/windows.js';
 import { createDataTable } from '../components/dataTable.js';
 
 export function renderOltPonParametersPage({ appView, routerId: oltId }) {
+    let activeTab = 'bandwidth'; // Default active tab: 'bandwidth' | 'vlans' | 'onutypes'
+
     appView.innerHTML = `
         <div class="container flex-col">
             <div class="flex-row justify-content w-fill mb-sm" style="align-items:center;">
                 <button id="btn-back-olt" class="btn btn-muted w-hug">&lt; Back to OLT Details</button>
                 <h4 class="text-base text-mono">PON Parameters / Provisioning Templates</h4>
+            </div>
+
+            <!-- Tab Navigation Bar -->
+            <div id="param-nav-tabs" class="flex-row mb-md" style="gap:8px;">
+                <button id="tab-btn-bandwidth" class="btn ${activeTab === 'bandwidth' ? 'btn-primary' : 'btn-muted'}">Bandwidth Profiles</button>
+                <button id="tab-btn-vlans" class="btn ${activeTab === 'vlans' ? 'btn-primary' : 'btn-muted'}">VLAN Config</button>
+                <button id="tab-btn-onutypes" class="btn ${activeTab === 'onutypes' ? 'btn-primary' : 'btn-muted'}">ONU Types</button>
             </div>
 
             <div id="loading-spinner" class="text-muted text-small" style="padding: 20px 0;">
@@ -17,12 +26,12 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
 
             <div id="content-container" style="display:none; flex-direction:column; gap:24px;">
                 
-                <!-- ROW 1: T-CONT and Traffic Profiles -->
-                <div class="flex-resp w-fill" style="gap:24px;">
-                    <!-- T-CONT Profiles -->
+                <!-- TAB 1: Bandwidth Profiles (Upstream T-CONT & Downstream Traffic) -->
+                <div id="tab-content-bandwidth" class="flex-resp w-fill" style="gap:24px;">
+                    <!-- T-CONT Profiles (Upstream) -->
                     <div class="card-box flex-col h-fill w-fill">
                         <div class="flex-row justify-content" style="align-items:center; border-bottom:1px solid var(--border-color); padding-bottom:8px; margin-bottom:8px;">
-                            <h5 class="text-base text-mono">T-CONT Profiles</h5>
+                            <h5 class="text-base text-mono">T-CONT Profiles (Upstream)</h5>
                             <button id="btn-add-tcont" class="btn btn-primary text-small">Add T-CONT</button>
                         </div>
                         <table class="data-table">
@@ -31,10 +40,10 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
                         </table>
                     </div>
 
-                    <!-- Traffic Profiles -->
+                    <!-- Traffic Profiles (Downstream) -->
                     <div class="card-box flex-col h-fill w-fill">
                         <div class="flex-row justify-content" style="align-items:center; border-bottom:1px solid var(--border-color); padding-bottom:8px; margin-bottom:8px;">
-                            <h5 class="text-base text-mono">Downstream Traffic Profiles</h5>
+                            <h5 class="text-base text-mono">Traffic Profiles (Downstream)</h5>
                             <button id="btn-add-traffic" class="btn btn-primary text-small">Add Traffic</button>
                         </div>
                         <table class="data-table">
@@ -44,9 +53,9 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
                     </div>
                 </div>
 
-                <!-- ROW 2: VLANs and VLAN Profiles -->
-                <div class="flex-resp w-fill" style="gap:24px;">
-                    <!-- VLANs -->
+                <!-- TAB 2: VLANs (VLAN IDs & VLAN Profiles Side-by-Side) -->
+                <div id="tab-content-vlans" class="flex-resp w-fill" style="gap:24px; display:none;">
+                    <!-- VLAN IDs -->
                     <div class="card-box flex-col h-fill w-fill">
                         <div class="flex-row justify-content" style="align-items:center; border-bottom:1px solid var(--border-color); padding-bottom:8px; margin-bottom:8px;">
                             <h5 class="text-base text-mono">VLAN IDs</h5>
@@ -71,8 +80,8 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
                     </div>
                 </div>
 
-                <!-- ROW 3: ONU Types -->
-                <div class="card-box flex-col w-fill">
+                <!-- TAB 3: ONU Types -->
+                <div id="tab-content-onutypes" class="card-box flex-col w-fill" style="display:none;">
                     <div class="flex-row justify-content" style="align-items:center; border-bottom:1px solid var(--border-color); padding-bottom:8px; margin-bottom:8px;">
                         <h5 class="text-base text-mono">ONU Types (Hardware Templates)</h5>
                         <button id="btn-add-onu-type" class="btn btn-primary text-small">Add ONU Type</button>
@@ -93,24 +102,50 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
     const contentEl = document.getElementById('content-container');
     const errorEl = document.getElementById('error-banner');
     
+    // Tab Switching Logic
+    const tabBtnBandwidth = document.getElementById('tab-btn-bandwidth');
+    const tabBtnVlans = document.getElementById('tab-btn-vlans');
+    const tabBtnOnuTypes = document.getElementById('tab-btn-onutypes');
+
+    const tabContentBandwidth = document.getElementById('tab-content-bandwidth');
+    const tabContentVlans = document.getElementById('tab-content-vlans');
+    const tabContentOnuTypes = document.getElementById('tab-content-onutypes');
+
+    function switchTab(tabKey) {
+        activeTab = tabKey;
+
+        // Button States
+        tabBtnBandwidth.className = `btn ${activeTab === 'bandwidth' ? 'btn-primary' : 'btn-muted'}`;
+        tabBtnVlans.className = `btn ${activeTab === 'vlans' ? 'btn-primary' : 'btn-muted'}`;
+        tabBtnOnuTypes.className = `btn ${activeTab === 'onutypes' ? 'btn-primary' : 'btn-muted'}`;
+
+        // Panel Visibility
+        tabContentBandwidth.style.display = activeTab === 'bandwidth' ? 'flex' : 'none';
+        tabContentVlans.style.display = activeTab === 'vlans' ? 'flex' : 'none';
+        tabContentOnuTypes.style.display = activeTab === 'onutypes' ? 'flex' : 'none';
+    }
+
+    tabBtnBandwidth.onclick = () => switchTab('bandwidth');
+    tabBtnVlans.onclick = () => switchTab('vlans');
+    tabBtnOnuTypes.onclick = () => switchTab('onutypes');
+
     function showError(msg) {
         errorEl.textContent = msg;
         errorEl.style.display = msg ? 'block' : 'none';
     }
 
-    // --- Universal Delete Handler ---
+    // --- Delete Handler ---
     async function handleDelete(target, nameOrId) {
         if (!confirm(`Are you sure you want to delete ${target} "${nameOrId}"?`)) return;
         try {
             await oltSsh('olt-remove-profile', { oltId, target, nameOrId });
-            loadData(); // Refresh UI instantly on success
+            loadData();
         } catch (err) {
             alert(`Delete failed: ${err.message}`);
         }
     }
 
     // --- Data Table Configurations ---
-    
     const tcontTable = createDataTable({
         tbody: document.getElementById('tcont-table-body'),
         columns: 6,
@@ -161,7 +196,7 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
         tbody: document.getElementById('vlan-table-body'),
         columns: 2,
         emptyMessage: 'No VLANs found.',
-        getId: (vlanId) => vlanId, // Array of pure numbers
+        getId: (vlanId) => vlanId,
         buildRow: () => `
             <td class="td-id"><strong></strong></td>
             <td><button class="btn btn-muted text-small btn-delete">Delete</button></td>
@@ -231,7 +266,6 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
         try {
             const data = await oltSsh('olt-get-profiles', { oltId });
             
-            // Map live backend data to the datatables
             tcontTable.render(data.tconts || []);
             trafficTable.render(data.traffic || []);
             vlanTable.render(data.vlans || []);
@@ -247,7 +281,6 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
     }
 
     // --- Add Modal Forms ---
-    
     document.getElementById('btn-add-tcont').onclick = () => {
         openFormWindow({
             title: 'Add T-CONT Profile',
@@ -347,10 +380,7 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
             saveText: 'Save to OLT',
             onSave: async (data) => {
                 if (!data['f-name']) return alert('Type Name is required.');
-                
-                // Parse optional numbers safely
                 const parseNum = (val) => val ? Number(val) : undefined;
-                
                 try {
                     await oltSsh('olt-add-profile', {
                         oltId, target: 'onu-type',
@@ -370,8 +400,7 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
         });
     };
 
-    // --- Init ---
     loadData();
 
-    return () => {}; // Cleanup hook
+    return () => {};
 }
