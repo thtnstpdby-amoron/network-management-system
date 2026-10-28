@@ -736,6 +736,10 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         if (configLogBtn) {
             configLogBtn.style.display = olt?.vendorProfile === 'zte300' ? '' : 'none';
         }
+        const ponParametersBtn = document.getElementById('btn-open-pon-parameters');
+        if (ponParametersBtn) {
+            ponParametersBtn.style.display = olt?.vendorProfile === 'zte300' ? '' : 'none';
+        }
 
         if (!olt) return;
 
