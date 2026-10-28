@@ -98,6 +98,24 @@ export function renderOnuRegisterPage({ appView, routerId: oltId, params }) {
         }
     }
 
+    async function loadProfiles() {
+        try {
+            const profiles = await oltSsh('olt-get-profiles', { oltId });
+            if (!alive) return;
+            form.populateProfiles(profiles);
+            // Re-apply defaults so dropdowns select remembered profiles
+            form.write({
+                onuType: defaults.onuType,
+                tcontProfile: defaults.tcontProfile,
+                downProfile: defaults.downProfile,
+                vlan: defaults.vlan,
+                vlanProfile: defaults.vlanProfile
+            });
+        } catch (err) {
+            if (alive) setStatus(`Warning: Failed to load OLT profiles: ${err.message}`, 'var(--status-warn)');
+        }
+    }
+
     // One click: the backend validates and checks the OLT first, then applies.
     async function save() {
         if (busy) return;
@@ -149,6 +167,7 @@ export function renderOnuRegisterPage({ appView, routerId: oltId, params }) {
 
     store.init();
     pickNextId();
+    loadProfiles();
 
     return () => { alive = false; log?.destroy(); };
 }

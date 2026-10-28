@@ -17,6 +17,10 @@ function row(name, label, input) {
 
 const text = (name, extra = '') => `<input id="cf-${name}" data-field="${name}" class="input-field w-fill" ${extra}>`;
 const num = (name, extra = '') => `<input id="cf-${name}" data-field="${name}" type="number" class="input-field w-fill" ${extra}>`;
+const select = (name, placeholder = 'Select...') => `
+    <select id="cf-${name}" data-field="${name}" class="input-field w-fill" style="cursor:pointer;">
+        <option value="">${placeholder}</option>
+    </select>`;
 
 // mode: 'register' (identity editable) | 'edit' (slot/pon/id fixed)
 export function createOnuConfigForm(container, { mode }) {
@@ -38,7 +42,7 @@ export function createOnuConfigForm(container, { mode }) {
                             <button type="button" data-role="next-id" class="btn btn-muted text-small">Next free</button>
                         </div>
                         <div data-role="id-hint" class="text-small text-muted"></div>`)}
-                    ${row('onuType', 'ONU type', text('onuType', 'placeholder="e.g. ZXHN-F609-V1.0"'))}
+                    ${row('onuType', 'ONU type', select('onuType', 'Loading ONU types...'))}
                 </div>
             </div>
 
@@ -48,9 +52,9 @@ export function createOnuConfigForm(container, { mode }) {
                     ${row('name', 'Name', text('name', 'placeholder="No spaces"'))}
                     ${row('description', 'Description', text('description'))}
                     ${row('tcontName', 'TCONT name (optional, e.g. HSI)', text('tcontName'))}
-                    ${row('tcontProfile', 'TCONT profile (upstream)', text('tcontProfile', 'placeholder="e.g. NO-LIMIT-UP"'))}
-                    ${row('downProfile', 'Downstream traffic profile (optional)', text('downProfile'))}
-                    ${row('vlan', 'VLAN', num('vlan', 'min="1" max="4094"'))}
+                    ${row('tcontProfile', 'TCONT profile (upstream)', select('tcontProfile', 'Loading TCONT profiles...'))}
+                    ${row('downProfile', 'Downstream traffic profile (optional)', select('downProfile', 'None (Optional)'))}
+                    ${row('vlan', 'VLAN', select('vlan', 'Loading VLANs...'))}
                 </div>
             </div>
 
@@ -64,7 +68,7 @@ export function createOnuConfigForm(container, { mode }) {
                         </select>`)}
                     ${row('pppoeUsername', 'PPPoE username (optional)', text('pppoeUsername', 'autocomplete="off"'))}
                     ${row('pppoePassword', 'PPPoE password', `<input id="cf-pppoePassword" data-field="pppoePassword" type="password" class="input-field w-fill" autocomplete="new-password">`)}
-                    <div data-role="row-vlanProfile">${row('vlanProfile', 'VLAN profile (PPPoE WAN)', text('vlanProfile'))}</div>
+                    <div data-role="row-vlanProfile">${row('vlanProfile', 'VLAN profile (PPPoE WAN)', select('vlanProfile', 'Loading VLAN profiles...'))}</div>
                     <label data-role="row-security" class="text-small" style="display:none;">
                         <input id="cf-securityMgmt" data-field="securityMgmt" type="checkbox"> Apply the standard security-mgmt lines
                     </label>
@@ -103,11 +107,69 @@ export function createOnuConfigForm(container, { mode }) {
         const set = (name, value) => {
             const el = field(name);
             if (!el) return;
-            if (el.type === 'checkbox') el.checked = !!value;
-            else el.value = value === null || value === undefined ? '' : String(value);
+            if (el.type === 'checkbox') {
+                el.checked = !!value;
+            } else {
+                const strVal = value === null || value === undefined ? '' : String(value);
+                // If a select doesn't have an option matching strVal yet, dynamically append it to preserve the value
+                if (el.tagName === 'SELECT' && strVal && !Array.from(el.options).some(o => o.value === strVal)) {
+                    const opt = document.createElement('option');
+                    opt.value = strVal;
+                    opt.textContent = strVal;
+                    el.appendChild(opt);
+                }
+                el.value = strVal;
+            }
         };
         Object.entries(values).forEach(([k, v]) => set(k, v));
         syncStyle();
+    }
+
+    function populateProfiles(profiles = {}) {
+        // 1. ONU Types
+        if (Array.isArray(profiles.onuTypes)) {
+            const selectEl = field('onuType');
+            const cur = selectEl.value;
+            selectEl.innerHTML = '<option value="">Select ONU Type...</option>' +
+                profiles.onuTypes.map(t => `<option value="${t.name}">${t.name}${t.description ? ` (${t.description})` : ''}</option>`).join('');
+            if (cur) write({ onuType: cur });
+        }
+
+        // 2. TCONT Profiles
+        if (Array.isArray(profiles.tconts)) {
+            const selectEl = field('tcontProfile');
+            const cur = selectEl.value;
+            selectEl.innerHTML = '<option value="">Select TCONT Profile...</option>' +
+                profiles.tconts.map(t => `<option value="${t.name}">${t.name}</option>`).join('');
+            if (cur) write({ tcontProfile: cur });
+        }
+
+        // 3. Downstream Traffic Profiles
+        if (Array.isArray(profiles.traffic)) {
+            const selectEl = field('downProfile');
+            const cur = selectEl.value;
+            selectEl.innerHTML = '<option value="">None (Optional)</option>' +
+                profiles.traffic.map(t => `<option value="${t.name}">${t.name}</option>`).join('');
+            if (cur) write({ downProfile: cur });
+        }
+
+        // 4. VLANs
+        if (Array.isArray(profiles.vlans)) {
+            const selectEl = field('vlan');
+            const cur = selectEl.value;
+            selectEl.innerHTML = '<option value="">Select VLAN...</option>' +
+                profiles.vlans.map(v => `<option value="${v}">VLAN ${v}</option>`).join('');
+            if (cur) write({ vlan: cur });
+        }
+
+        // 5. VLAN Profiles (PPPoE WAN)
+        if (Array.isArray(profiles.vlanProfiles)) {
+            const selectEl = field('vlanProfile');
+            const cur = selectEl.value;
+            selectEl.innerHTML = '<option value="">Select VLAN Profile...</option>' +
+                profiles.vlanProfiles.map(p => `<option value="${p.name}">${p.name} (CVLAN ${p.cvlan})</option>`).join('');
+            if (cur) write({ vlanProfile: cur });
+        }
     }
 
     function setWhere(textValue) {
@@ -133,7 +195,7 @@ export function createOnuConfigForm(container, { mode }) {
     syncStyle();
 
     return {
-        read, write, setWhere, lockStructural, syncStyle,
+        read, write, populateProfiles, setWhere, lockStructural, syncStyle,
         onChange: (cb) => listeners.push(cb),
         field,
         nextIdButton: () => q('[data-role="next-id"]'),
