@@ -6,7 +6,7 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
     appView.innerHTML = `
         <div class="container flex-col">
             <div class="flex-row justify-content w-fill mb-sm" style="align-items:center;">
-                <button id="btn-back-olt" class="btn btn-muted w-hug">&lt; Back to OLT Details</button>
+                <button id="btn-back-olt" class="btn btn-muted w-hug">&lt; Back to OLT</button>
                 <h4 class="text-base text-mono">PON Parameters / Provisioning Templates</h4>
             </div>
 
