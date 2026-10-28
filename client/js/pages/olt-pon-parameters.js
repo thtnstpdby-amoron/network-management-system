@@ -1,4 +1,4 @@
-import { oltSsh } from '../core/oltSsh.js';
+import { oltSsh } from '../utils/oltSsh.js';
 import { openFormWindow } from '../components/windows.js';
 import { createDataTable } from '../components/dataTable.js';
 
