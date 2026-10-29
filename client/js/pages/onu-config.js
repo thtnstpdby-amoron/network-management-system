@@ -124,6 +124,14 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
             loaded = { ...data.form, pppoePassword: '' };
             structural = data.structural;
 
+            // Fetch and populate profiles for the dropdowns before applying current values
+            try {
+                const profiles = await oltSsh('olt-get-profiles', { oltId });
+                if (alive) form.populateProfiles(profiles);
+            } catch (err) {
+                console.warn('Failed to load OLT profiles for edit form:', err);
+            }
+
             form.write({ ...loaded });
             form.setWhere(`PON ${data.location.slot}/${data.location.pon} · ONU ID ${data.location.onuId} (fixed)`);
             if (!structural.possible) form.lockStructural(structural.reason, { pppoeExists: !!loaded.pppoeUsername });
