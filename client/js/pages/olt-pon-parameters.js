@@ -91,7 +91,7 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
         </div>
     `;
 
-    document.getElementById('btn-back-olt').onclick = () => window.location.hash = `#/olt/${encodeURIComponent(oltId)}`;
+    document.getElementById('btn-back-olt').onclick = () => window.location.hash = `#/olt-details?id=${encodeURIComponent(oltId)}`;
 
     const loadingEl = document.getElementById('loading-spinner');
     const contentEl = document.getElementById('content-container');
