@@ -421,54 +421,47 @@ function buildProfilePlan(target, data, { save = true } = {}) {
 
     switch (target) {
         case 'vlan':
-            // Enters config-vlan<id> mode: needs an inner exit back to config
             steps.push(step(`vlan ${data.id}`, 'vlan-mode'));
             steps.push(step('exit', 'vlan-mode'));
             break;
             
         case 'tcont':
-            // Enters config-gpon mode via 'gpon'
             steps.push(step('gpon', 'gpon-mode'));
-            steps.push(step(`profile tcont ${data.name} type ${data.type} maximum ${data.bw}`, 'gpon-mode'));
+            
+            // Build the dynamic T-CONT syntax based on type
+            let tcontCmd = `profile tcont ${data.name} type ${data.type}`;
+            if (data.type === 1) tcontCmd += ` fixed ${data.fixed}`;
+            else if (data.type === 2) tcontCmd += ` assured ${data.assured}`;
+            else if (data.type === 3) tcontCmd += ` assured ${data.assured} maximum ${data.maximum}`;
+            else if (data.type === 4) tcontCmd += ` maximum ${data.maximum}`;
+            else if (data.type === 5) tcontCmd += ` fixed ${data.fixed} assured ${data.assured} maximum ${data.maximum}`;
+            else throw new PlanError(`Invalid T-CONT type: ${data.type}`, 'type');
+            
+            steps.push(step(tcontCmd, 'gpon-mode'));
             steps.push(step('exit', 'gpon-mode'));
             break;
             
         case 'traffic':
-            // Enters config-gpon mode via 'gpon'
             steps.push(step('gpon', 'gpon-mode'));
             steps.push(step(`profile traffic ${data.name} sir ${data.sir} pir ${data.pir}`, 'gpon-mode'));
             steps.push(step('exit', 'gpon-mode'));
             break;
             
         case 'vlan-profile':
-            // Enters config-gpon mode via 'gpon'
             steps.push(step('gpon', 'gpon-mode'));
             steps.push(step(`onu profile vlan ${data.name} tag-mode tag cvlan ${data.vlan}`, 'gpon-mode'));
             steps.push(step('exit', 'gpon-mode'));
             break;
             
         case 'onu-type':
-            // Enters config-pon mode via 'pon'
             steps.push(step('pon', 'pon-mode'));
             steps.push(step(`onu-type ${data.name} gpon`, 'pon-mode'));
-            if (data.description) {
-                steps.push(step(`onu-type ${data.name} gpon description ${data.description}`, 'pon-mode'));
-            }
-            if (data.maxTcont !== undefined) {
-                steps.push(step(`onu-type ${data.name} gpon max-tcont ${data.maxTcont}`, 'pon-mode'));
-            }
-            if (data.maxGemport !== undefined) {
-                steps.push(step(`onu-type ${data.name} gpon max-gemport ${data.maxGemport}`, 'pon-mode'));
-            }
-            if (data.maxSwitch !== undefined) {
-                steps.push(step(`onu-type ${data.name} gpon max-switch-perslot ${data.maxSwitch}`, 'pon-mode'));
-            }
-            if (data.maxFlow !== undefined) {
-                steps.push(step(`onu-type ${data.name} gpon max-flow-perswitch ${data.maxFlow}`, 'pon-mode'));
-            }
-            if (data.maxIphost !== undefined) {
-                steps.push(step(`onu-type ${data.name} gpon max-iphost ${data.maxIphost}`, 'pon-mode'));
-            }
+            if (data.description) steps.push(step(`onu-type ${data.name} gpon description ${data.description}`, 'pon-mode'));
+            if (data.maxTcont !== undefined) steps.push(step(`onu-type ${data.name} gpon max-tcont ${data.maxTcont}`, 'pon-mode'));
+            if (data.maxGemport !== undefined) steps.push(step(`onu-type ${data.name} gpon max-gemport ${data.maxGemport}`, 'pon-mode'));
+            if (data.maxSwitch !== undefined) steps.push(step(`onu-type ${data.name} gpon max-switch-perslot ${data.maxSwitch}`, 'pon-mode'));
+            if (data.maxFlow !== undefined) steps.push(step(`onu-type ${data.name} gpon max-flow-perswitch ${data.maxFlow}`, 'pon-mode'));
+            if (data.maxIphost !== undefined) steps.push(step(`onu-type ${data.name} gpon max-iphost ${data.maxIphost}`, 'pon-mode'));
             steps.push(step('exit', 'pon-mode'));
             break;
             
@@ -476,7 +469,6 @@ function buildProfilePlan(target, data, { save = true } = {}) {
             throw new PlanError(`Unknown profile target: ${target}`, 'target');
     }
 
-    // Outer exit: leaves config mode to return to exec mode (ZXAN#)
     steps.push(step('exit', 'config'));
     if (save) steps.push(step('write', 'exec'));
 
