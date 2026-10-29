@@ -1,5 +1,5 @@
 import { oltSsh } from '../utils/oltSsh.js';
-import { openFormWindow, createWindow } from '../components/windows.js'; // Added createWindow
+import { openFormWindow, createWindow } from '../components/windows.js';
 import { createDataTable } from '../components/dataTable.js';
 
 export function renderOltPonParametersPage({ appView, routerId: oltId }) {
@@ -91,7 +91,7 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
         </div>
     `;
 
-    document.getElementById('btn-back-olt').onclick = () => window.location.hash = `#/olt-details?id=${encodeURIComponent(oltId)}`;
+    document.getElementById('btn-back-olt').onclick = () => window.location.hash = `#/olt/${encodeURIComponent(oltId)}`;
 
     const loadingEl = document.getElementById('loading-spinner');
     const contentEl = document.getElementById('content-container');
@@ -145,9 +145,17 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
             <td class="td-fbw"></td>
             <td class="td-abw"></td>
             <td class="td-mbw"></td>
-            <td><button class="btn btn-muted text-small btn-delete">Delete</button></td>
+            <td>
+                <div class="flex-row" style="gap:6px;">
+                    <button class="btn btn-muted text-small btn-edit">Edit</button>
+                    <button class="btn text-small btn-delete" style="background-color:var(--status-down); color:#fff;">Delete</button>
+                </div>
+            </td>
         `,
-        bindRow: (tr, item) => tr.querySelector('.btn-delete').onclick = () => handleDelete('tcont', item.name),
+        bindRow: (tr, item) => {
+            tr.querySelector('.btn-edit').onclick = () => openTcontForm(item);
+            tr.querySelector('.btn-delete').onclick = () => handleDelete('tcont', item.name);
+        },
         updateRow: (tr, item) => {
             tr.querySelector('.td-name strong').textContent = item.name;
             tr.querySelector('.td-type').textContent = `Type ${item.type}`;
@@ -166,9 +174,17 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
             <td class="td-name"><strong></strong></td>
             <td class="td-sir"></td>
             <td class="td-pir"></td>
-            <td><button class="btn btn-muted text-small btn-delete">Delete</button></td>
+            <td>
+                <div class="flex-row" style="gap:6px;">
+                    <button class="btn btn-muted text-small btn-edit">Edit</button>
+                    <button class="btn text-small btn-delete" style="background-color:var(--status-down); color:#fff;">Delete</button>
+                </div>
+            </td>
         `,
-        bindRow: (tr, item) => tr.querySelector('.btn-delete').onclick = () => handleDelete('traffic', item.name),
+        bindRow: (tr, item) => {
+            tr.querySelector('.btn-edit').onclick = () => openTrafficForm(item);
+            tr.querySelector('.btn-delete').onclick = () => handleDelete('traffic', item.name);
+        },
         updateRow: (tr, item) => {
             tr.querySelector('.td-name strong').textContent = item.name;
             tr.querySelector('.td-sir').textContent = item.sir ?? '-';
@@ -183,7 +199,7 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
         getId: (vlanId) => vlanId,
         buildRow: () => `
             <td class="td-id"><strong></strong></td>
-            <td><button class="btn btn-muted text-small btn-delete">Delete</button></td>
+            <td><button class="btn text-small btn-delete" style="background-color:var(--status-down); color:#fff;">Delete</button></td>
         `,
         bindRow: (tr, vlanId) => tr.querySelector('.btn-delete').onclick = () => handleDelete('vlan', vlanId),
         updateRow: (tr, vlanId) => tr.querySelector('.td-id strong').textContent = vlanId
@@ -198,9 +214,17 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
             <td class="td-name"><strong></strong></td>
             <td class="td-mode"></td>
             <td class="td-cvlan"></td>
-            <td><button class="btn btn-muted text-small btn-delete">Delete</button></td>
+            <td>
+                <div class="flex-row" style="gap:6px;">
+                    <button class="btn btn-muted text-small btn-edit">Edit</button>
+                    <button class="btn text-small btn-delete" style="background-color:var(--status-down); color:#fff;">Delete</button>
+                </div>
+            </td>
         `,
-        bindRow: (tr, item) => tr.querySelector('.btn-delete').onclick = () => handleDelete('vlan-profile', item.name),
+        bindRow: (tr, item) => {
+            tr.querySelector('.btn-edit').onclick = () => openVlanProfileForm(item);
+            tr.querySelector('.btn-delete').onclick = () => handleDelete('vlan-profile', item.name);
+        },
         updateRow: (tr, item) => {
             tr.querySelector('.td-name strong').textContent = item.name;
             tr.querySelector('.td-mode').textContent = item.tagMode ?? '-';
@@ -220,9 +244,17 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
             <td class="td-gem"></td>
             <td class="td-switch"></td>
             <td class="td-iphost"></td>
-            <td><button class="btn btn-muted text-small btn-delete">Delete</button></td>
+            <td>
+                <div class="flex-row" style="gap:6px;">
+                    <button class="btn btn-muted text-small btn-edit">Edit</button>
+                    <button class="btn text-small btn-delete" style="background-color:var(--status-down); color:#fff;">Delete</button>
+                </div>
+            </td>
         `,
-        bindRow: (tr, item) => tr.querySelector('.btn-delete').onclick = () => handleDelete('onu-type', item.name),
+        bindRow: (tr, item) => {
+            tr.querySelector('.btn-edit').onclick = () => openOnuTypeForm(item);
+            tr.querySelector('.btn-delete').onclick = () => handleDelete('onu-type', item.name);
+        },
         updateRow: (tr, item) => {
             tr.querySelector('.td-name strong').textContent = item.name;
             tr.querySelector('.td-desc').textContent = item.description || '-';
@@ -255,9 +287,15 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
         }
     }
 
-    // --- Add DYNAMIC T-CONT Modal ---
-    document.getElementById('btn-add-tcont').onclick = () => {
-        const win = createWindow({ title: 'Add Dynamic T-CONT', extraClass: 'win-form', width: 420 });
+    // --- Add/Edit Form Handlers ---
+
+    function openTcontForm(item = null) {
+        const win = createWindow({ title: item ? 'Edit T-CONT' : 'Add Dynamic T-CONT', extraClass: 'win-form', width: 420 });
+        
+        const unitOpts = item 
+            ? `<option value="1" selected>Kbps</option><option value="1024">Mbps</option><option value="1048576">Gbps</option>`
+            : `<option value="1">Kbps</option><option value="1024" selected>Mbps</option><option value="1048576">Gbps</option>`;
+
         win.body.innerHTML = `
             <div class="flex-col" style="gap:12px; padding-right:8px;">
                 <div class="input-group">
@@ -274,25 +312,29 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
                         <option value="5">Type 5 (Fixed + Assured + Maximum)</option>
                     </select>
                 </div>
-                <div class="input-group">
-                    <label class="text-small text-muted mb-xs">Data Unit</label>
-                    <select id="tc-unit" class="input-field w-fill">
-                        <option value="1">Kbps (Kilobits)</option>
-                        <option value="1024" selected>Mbps (Megabits)</option>
-                        <option value="1048576">Gbps (Gigabits)</option>
-                    </select>
-                </div>
+                
                 <div class="input-group" id="row-fixed" style="display:none;">
                     <label class="text-small text-muted mb-xs">Fixed Bandwidth</label>
-                    <input id="tc-fixed" type="number" class="input-field w-fill" placeholder="0">
+                    <div class="flex-row" style="gap:8px;">
+                        <input id="tc-fixed" type="number" class="input-field" style="flex:1;" placeholder="0">
+                        <select id="tc-fixed-unit" class="input-field" style="width:85px; flex-shrink:0;">${unitOpts}</select>
+                    </div>
                 </div>
+                
                 <div class="input-group" id="row-assured" style="display:none;">
                     <label class="text-small text-muted mb-xs">Assured Bandwidth</label>
-                    <input id="tc-assured" type="number" class="input-field w-fill" placeholder="0">
+                    <div class="flex-row" style="gap:8px;">
+                        <input id="tc-assured" type="number" class="input-field" style="flex:1;" placeholder="0">
+                        <select id="tc-assured-unit" class="input-field" style="width:85px; flex-shrink:0;">${unitOpts}</select>
+                    </div>
                 </div>
+                
                 <div class="input-group" id="row-max">
                     <label class="text-small text-muted mb-xs">Maximum Bandwidth</label>
-                    <input id="tc-max" type="number" class="input-field w-fill" placeholder="0">
+                    <div class="flex-row" style="gap:8px;">
+                        <input id="tc-max" type="number" class="input-field" style="flex:1;" placeholder="0">
+                        <select id="tc-max-unit" class="input-field" style="width:85px; flex-shrink:0;">${unitOpts}</select>
+                    </div>
                 </div>
                 <div id="tc-error" class="text-small" style="color:var(--status-down); display:none;"></div>
             </div>
@@ -307,8 +349,8 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
         const rowAssured = win.body.querySelector('#row-assured');
         const rowMax = win.body.querySelector('#row-max');
         const errEl = win.body.querySelector('#tc-error');
+        const nameEl = win.body.querySelector('#tc-name');
 
-        // Toggle field visibility dynamically
         typeSel.addEventListener('change', () => {
             const t = Number(typeSel.value);
             rowFixed.style.display = (t === 1 || t === 5) ? 'block' : 'none';
@@ -316,20 +358,32 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
             rowMax.style.display = (t === 3 || t === 4 || t === 5) ? 'block' : 'none';
         });
 
+        // Pre-fill data if editing (Live data comes back in Kbps from the OLT)
+        if (item) {
+            nameEl.value = item.name;
+            nameEl.disabled = true; 
+            typeSel.value = String(item.type);
+
+            if (item.fbw != null) win.body.querySelector('#tc-fixed').value = item.fbw;
+            if (item.abw != null) win.body.querySelector('#tc-assured').value = item.abw;
+            if (item.mbw != null) win.body.querySelector('#tc-max').value = item.mbw;
+        }
+        
+        typeSel.dispatchEvent(new Event('change'));
+
         win.body.querySelector('#tc-cancel').onclick = () => win.close();
         win.body.querySelector('#tc-save').onclick = async () => {
             errEl.style.display = 'none';
-            const name = win.body.querySelector('#tc-name').value.trim();
+            const name = nameEl.value.trim();
             const type = Number(typeSel.value);
-            const multiplier = Number(win.body.querySelector('#tc-unit').value);
             
             if (!name) return errEl.textContent = 'Profile name is required.', errEl.style.display = 'block';
 
-            const fixed = Number(win.body.querySelector('#tc-fixed').value) * multiplier;
-            const assured = Number(win.body.querySelector('#tc-assured').value) * multiplier;
-            const maximum = Number(win.body.querySelector('#tc-max').value) * multiplier;
+            // Calculate exact Kbps for each field
+            const fixed = Number(win.body.querySelector('#tc-fixed').value) * Number(win.body.querySelector('#tc-fixed-unit').value);
+            const assured = Number(win.body.querySelector('#tc-assured').value) * Number(win.body.querySelector('#tc-assured-unit').value);
+            const maximum = Number(win.body.querySelector('#tc-max').value) * Number(win.body.querySelector('#tc-max-unit').value);
 
-            // Strict Validation
             if ((type === 1 || type === 5) && fixed <= 0) return errEl.textContent = 'Fixed bandwidth must be greater than 0.', errEl.style.display = 'block';
             if ((type === 2 || type === 3 || type === 5) && assured <= 0) return errEl.textContent = 'Assured bandwidth must be greater than 0.', errEl.style.display = 'block';
             if ((type === 3 || type === 4 || type === 5) && maximum <= 0) return errEl.textContent = 'Maximum bandwidth must be greater than 0.', errEl.style.display = 'block';
@@ -352,32 +406,36 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
                 win.body.querySelector('#tc-save').disabled = false;
             }
         };
-    };
+    }
 
-    // --- Add DYNAMIC Traffic Modal ---
-    document.getElementById('btn-add-traffic').onclick = () => {
-        const win = createWindow({ title: 'Add Downstream Traffic', extraClass: 'win-form', width: 400 });
+    function openTrafficForm(item = null) {
+        const win = createWindow({ title: item ? 'Edit Downstream Traffic' : 'Add Downstream Traffic', extraClass: 'win-form', width: 400 });
+        
+        const unitOpts = item 
+            ? `<option value="1" selected>Kbps</option><option value="1024">Mbps</option><option value="1048576">Gbps</option>`
+            : `<option value="1">Kbps</option><option value="1024" selected>Mbps</option><option value="1048576">Gbps</option>`;
+
         win.body.innerHTML = `
             <div class="flex-col" style="gap:12px; padding-right:8px;">
                 <div class="input-group">
                     <label class="text-small text-muted mb-xs">Profile Name</label>
                     <input id="tr-name" class="input-field w-fill" placeholder="e.g. 50M-DOWN">
                 </div>
-                <div class="input-group">
-                    <label class="text-small text-muted mb-xs">Data Unit</label>
-                    <select id="tr-unit" class="input-field w-fill">
-                        <option value="1">Kbps (Kilobits)</option>
-                        <option value="1024" selected>Mbps (Megabits)</option>
-                        <option value="1048576">Gbps (Gigabits)</option>
-                    </select>
-                </div>
+                
                 <div class="input-group">
                     <label class="text-small text-muted mb-xs">SIR / Assured Bandwidth (Optional)</label>
-                    <input id="tr-sir" type="number" class="input-field w-fill" placeholder="0">
+                    <div class="flex-row" style="gap:8px;">
+                        <input id="tr-sir" type="number" class="input-field" style="flex:1;" placeholder="0">
+                        <select id="tr-sir-unit" class="input-field" style="width:85px; flex-shrink:0;">${unitOpts}</select>
+                    </div>
                 </div>
+                
                 <div class="input-group">
                     <label class="text-small text-muted mb-xs">PIR / Maximum Bandwidth</label>
-                    <input id="tr-pir" type="number" class="input-field w-fill" placeholder="0">
+                    <div class="flex-row" style="gap:8px;">
+                        <input id="tr-pir" type="number" class="input-field" style="flex:1;" placeholder="0">
+                        <select id="tr-pir-unit" class="input-field" style="width:85px; flex-shrink:0;">${unitOpts}</select>
+                    </div>
                 </div>
                 <div id="tr-error" class="text-small" style="color:var(--status-down); display:none;"></div>
             </div>
@@ -388,16 +446,24 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
         `;
 
         const errEl = win.body.querySelector('#tr-error');
+        const nameEl = win.body.querySelector('#tr-name');
+        
+        if (item) {
+            nameEl.value = item.name;
+            nameEl.disabled = true; // Lock primary identifier
+            if (item.sir != null) win.body.querySelector('#tr-sir').value = item.sir;
+            if (item.pir != null) win.body.querySelector('#tr-pir').value = item.pir;
+        }
+
         win.body.querySelector('#tr-cancel').onclick = () => win.close();
         win.body.querySelector('#tr-save').onclick = async () => {
             errEl.style.display = 'none';
-            const name = win.body.querySelector('#tr-name').value.trim();
-            const multiplier = Number(win.body.querySelector('#tr-unit').value);
+            const name = nameEl.value.trim();
             
             if (!name) return errEl.textContent = 'Profile name is required.', errEl.style.display = 'block';
 
-            const sir = Number(win.body.querySelector('#tr-sir').value) * multiplier;
-            const pir = Number(win.body.querySelector('#tr-pir').value) * multiplier;
+            const sir = Number(win.body.querySelector('#tr-sir').value) * Number(win.body.querySelector('#tr-sir-unit').value);
+            const pir = Number(win.body.querySelector('#tr-pir').value) * Number(win.body.querySelector('#tr-pir-unit').value);
 
             if (pir <= 0) return errEl.textContent = 'Maximum Bandwidth (PIR) must be greater than 0.', errEl.style.display = 'block';
             if (sir > pir) return errEl.textContent = 'Assured (SIR) cannot be greater than Maximum (PIR).', errEl.style.display = 'block';
@@ -418,9 +484,137 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
                 win.body.querySelector('#tr-save').disabled = false;
             }
         };
-    };
+    }
 
-    // Standard Forms for the rest
+    function openVlanProfileForm(item = null) {
+        const win = createWindow({ title: item ? 'Edit VLAN Profile' : 'Add VLAN Profile (PPPoE/HSI)', extraClass: 'win-form', width: 400 });
+        win.body.innerHTML = `
+            <div class="flex-col" style="gap:12px; padding-right:8px;">
+                <div class="input-group">
+                    <label class="text-small text-muted mb-xs">Profile Name</label>
+                    <input id="vp-name" class="input-field w-fill" placeholder="e.g. PPPoE118">
+                </div>
+                <div class="input-group">
+                    <label class="text-small text-muted mb-xs">CVLAN ID</label>
+                    <input id="vp-vlan" type="number" class="input-field w-fill" placeholder="1-4094">
+                </div>
+                <div id="vp-error" class="text-small" style="color:var(--status-down); display:none;"></div>
+            </div>
+            <div class="flex-row justify-end mt-sm" style="gap:8px; padding-top:12px; border-top:1px solid var(--border-color);">
+                <button id="vp-cancel" class="btn btn-muted">Cancel</button>
+                <button id="vp-save" class="btn btn-primary">Save to OLT</button>
+            </div>
+        `;
+        
+        const nameEl = win.body.querySelector('#vp-name');
+        const vlanEl = win.body.querySelector('#vp-vlan');
+        const errEl = win.body.querySelector('#vp-error');
+
+        if (item) {
+            nameEl.value = item.name;
+            nameEl.disabled = true; 
+            vlanEl.value = item.cvlan || '';
+        }
+
+        win.body.querySelector('#vp-cancel').onclick = () => win.close();
+        win.body.querySelector('#vp-save').onclick = async () => {
+            errEl.style.display = 'none';
+            const name = nameEl.value.trim();
+            const vlan = Number(vlanEl.value);
+
+            if (!name || !vlan) return errEl.textContent = 'Name and CVLAN are required.', errEl.style.display = 'block';
+
+            try {
+                win.body.querySelector('#vp-save').textContent = 'Saving...';
+                win.body.querySelector('#vp-save').disabled = true;
+                await oltSsh('olt-add-profile', {
+                    oltId, target: 'vlan-profile',
+                    data: { name, vlan }
+                });
+                win.close();
+                loadData();
+            } catch (err) {
+                errEl.textContent = err.message;
+                errEl.style.display = 'block';
+                win.body.querySelector('#vp-save').textContent = 'Save to OLT';
+                win.body.querySelector('#vp-save').disabled = false;
+            }
+        };
+    }
+
+    function openOnuTypeForm(item = null) {
+        const win = createWindow({ title: item ? 'Edit Hardware ONU Type' : 'Add Hardware ONU Type', extraClass: 'win-form', width: 450 });
+        win.body.innerHTML = `
+            <div class="flex-col win-form-scroll" style="gap:12px; padding-right:8px; max-height:60vh; overflow-y:auto;">
+                <div class="input-group"><label class="text-small text-muted mb-xs">Type Name</label><input id="ot-name" class="input-field w-fill" placeholder="e.g. ZTE-F660"></div>
+                <div class="input-group"><label class="text-small text-muted mb-xs">Description</label><input id="ot-desc" class="input-field w-fill" placeholder="e.g. 4ETH, 2POTS"></div>
+                <div class="input-group"><label class="text-small text-muted mb-xs">Max T-CONTs</label><input id="ot-tcont" type="number" class="input-field w-fill" placeholder="7"></div>
+                <div class="input-group"><label class="text-small text-muted mb-xs">Max GEM Ports</label><input id="ot-gem" type="number" class="input-field w-fill" placeholder="32"></div>
+                <div class="input-group"><label class="text-small text-muted mb-xs">Max Switch per Slot</label><input id="ot-sw" type="number" class="input-field w-fill" placeholder="1"></div>
+                <div class="input-group"><label class="text-small text-muted mb-xs">Max Flow per Switch</label><input id="ot-flow" type="number" class="input-field w-fill" placeholder="8"></div>
+                <div class="input-group"><label class="text-small text-muted mb-xs">Max IP Hosts</label><input id="ot-ip" type="number" class="input-field w-fill" placeholder="2"></div>
+                <div id="ot-error" class="text-small" style="color:var(--status-down); display:none;"></div>
+            </div>
+            <div class="flex-row justify-end mt-sm" style="gap:8px; padding-top:12px; border-top:1px solid var(--border-color); flex-shrink:0;">
+                <button id="ot-cancel" class="btn btn-muted">Cancel</button>
+                <button id="ot-save" class="btn btn-primary">Save to OLT</button>
+            </div>
+        `;
+        
+        const nameEl = win.body.querySelector('#ot-name');
+        const errEl = win.body.querySelector('#ot-error');
+        
+        if (item) {
+            nameEl.value = item.name;
+            nameEl.disabled = true; 
+            win.body.querySelector('#ot-desc').value = item.description || '';
+            win.body.querySelector('#ot-tcont').value = item.maxTcont || '';
+            win.body.querySelector('#ot-gem').value = item.maxGemport || '';
+            win.body.querySelector('#ot-sw').value = item.maxSwitch || '';
+            win.body.querySelector('#ot-flow').value = item.maxFlow || '';
+            win.body.querySelector('#ot-ip').value = item.maxIphost || '';
+        }
+
+        win.body.querySelector('#ot-cancel').onclick = () => win.close();
+        win.body.querySelector('#ot-save').onclick = async () => {
+            errEl.style.display = 'none';
+            const name = nameEl.value.trim();
+            if (!name) return errEl.textContent = 'Type Name is required.', errEl.style.display = 'block';
+
+            const parseNum = (val) => val ? Number(val) : undefined;
+            try {
+                win.body.querySelector('#ot-save').textContent = 'Saving...';
+                win.body.querySelector('#ot-save').disabled = true;
+                await oltSsh('olt-add-profile', {
+                    oltId, target: 'onu-type',
+                    data: { 
+                        name, 
+                        description: win.body.querySelector('#ot-desc').value.trim(),
+                        maxTcont: parseNum(win.body.querySelector('#ot-tcont').value),
+                        maxGemport: parseNum(win.body.querySelector('#ot-gem').value),
+                        maxSwitch: parseNum(win.body.querySelector('#ot-sw').value),
+                        maxFlow: parseNum(win.body.querySelector('#ot-flow').value),
+                        maxIphost: parseNum(win.body.querySelector('#ot-ip').value)
+                    }
+                });
+                win.close();
+                loadData();
+            } catch (err) {
+                errEl.textContent = err.message;
+                errEl.style.display = 'block';
+                win.body.querySelector('#ot-save').textContent = 'Save to OLT';
+                win.body.querySelector('#ot-save').disabled = false;
+            }
+        };
+    }
+
+    // Attach "Add" Buttons to the unified handlers
+    document.getElementById('btn-add-tcont').onclick = () => openTcontForm();
+    document.getElementById('btn-add-traffic').onclick = () => openTrafficForm();
+    document.getElementById('btn-add-vlan-profile').onclick = () => openVlanProfileForm();
+    document.getElementById('btn-add-onu-type').onclick = () => openOnuTypeForm();
+
+    // Standard Form for VLAN IDs
     document.getElementById('btn-add-vlan').onclick = () => {
         openFormWindow({
             title: 'Create VLAN',
@@ -430,59 +624,6 @@ export function renderOltPonParametersPage({ appView, routerId: oltId }) {
                 if (!data['f-id']) return alert('VLAN ID is required.');
                 try {
                     await oltSsh('olt-add-profile', { oltId, target: 'vlan', data: { id: Number(data['f-id']) } });
-                    loadData(); return true; 
-                } catch (err) { alert(err.message); return false; }
-            }
-        });
-    };
-
-    document.getElementById('btn-add-vlan-profile').onclick = () => {
-        openFormWindow({
-            title: 'Add VLAN Profile (PPPoE/HSI)',
-            fields: [
-                { id: 'f-name', placeholder: 'Profile Name (e.g. PPPoE118)' },
-                { id: 'f-vlan', placeholder: 'CVLAN ID', type: 'number' }
-            ],
-            saveText: 'Save to OLT',
-            onSave: async (data) => {
-                if (!data['f-name'] || !data['f-vlan']) return alert('Name and CVLAN are required.');
-                try {
-                    await oltSsh('olt-add-profile', {
-                        oltId, target: 'vlan-profile',
-                        data: { name: data['f-name'], vlan: Number(data['f-vlan']) }
-                    });
-                    loadData(); return true; 
-                } catch (err) { alert(err.message); return false; }
-            }
-        });
-    };
-
-    document.getElementById('btn-add-onu-type').onclick = () => {
-        openFormWindow({
-            title: 'Add Hardware ONU Type',
-            fields: [
-                { id: 'f-name', placeholder: 'Type Name (e.g. ZTE-F660)' },
-                { id: 'f-desc', placeholder: 'Description (e.g. 4ETH, 2POTS)' },
-                { id: 'f-tcont', placeholder: 'Max T-CONTs (Default: 7)', type: 'number' },
-                { id: 'f-gem', placeholder: 'Max GEM Ports (Default: 32)', type: 'number' },
-                { id: 'f-sw', placeholder: 'Max Switch per Slot (Default: 1)', type: 'number' },
-                { id: 'f-flow', placeholder: 'Max Flow per Switch (Default: 8)', type: 'number' },
-                { id: 'f-ip', placeholder: 'Max IP Hosts (Default: 2)', type: 'number' }
-            ],
-            saveText: 'Save to OLT',
-            onSave: async (data) => {
-                if (!data['f-name']) return alert('Type Name is required.');
-                const parseNum = (val) => val ? Number(val) : undefined;
-                try {
-                    await oltSsh('olt-add-profile', {
-                        oltId, target: 'onu-type',
-                        data: { 
-                            name: data['f-name'], description: data['f-desc'],
-                            maxTcont: parseNum(data['f-tcont']), maxGemport: parseNum(data['f-gem']),
-                            maxSwitch: parseNum(data['f-sw']), maxFlow: parseNum(data['f-flow']),
-                            maxIphost: parseNum(data['f-ip'])
-                        }
-                    });
                     loadData(); return true; 
                 } catch (err) { alert(err.message); return false; }
             }
