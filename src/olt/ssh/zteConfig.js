@@ -377,36 +377,61 @@ function findUnknownLines(text, form) {
 // ------------------------------------------------------------ reprovision
 
 // Helper to strip the hardware registration block so we only push profile overwrites
-function stripRegistrationBlock(planSteps) {
-    const steps = [];
+function stripRegistrationBlock(planSteps, { keepIdentity = false } = {}) {
+    const result = [];
     let inOltBlock = false;
     
     for (const step of planSteps) {
         if (step.command.startsWith('interface gpon-olt_')) {
             inOltBlock = true;
+            if (keepIdentity) result.push(step);
             continue;
         }
-        if (inOltBlock && step.command.startsWith('onu ')) {
+        if (inOltBlock && step.command.startsWith('onu ') && !keepIdentity) {
             continue; // Skip the serial number registration
         }
         if (inOltBlock && step.command === 'exit') {
             inOltBlock = false;
+            if (keepIdentity) result.push(step);
             continue; // Skip the exit command for the OLT block
         }
-        steps.push(step);
+        result.push(step);
     }
-    return steps;
+    return result;
 }
 
-// Changing VLAN / profiles: Push the updated configuration lines directly 
-// to the gpon-onu interface to seamlessly update bindings in-place.
+// Re-applies a service-port on an existing ONU: the OLT refuses to overwrite
+// service-port 1 with a different VLAN, so it is removed first.
+function withServicePortReset(steps) {
+    const out = [];
+    for (const st of steps) {
+        if (st.mode === 'onu-if' && st.command.startsWith('service-port 1 ')) {
+            out.push(step('no service-port 1', 'onu-if'));
+        }
+        out.push(st);
+    }
+    return out;
+}
+
+// Changing VLAN / profiles / type / serial: push the new configuration lines
+// straight into the existing ONU's interfaces. The ONU is never deleted or
+// re-registered; the OLT overwrites the lines in place.
 function buildReprovisionPlan({ oldForm, newForm }) {
     const oldPlan = buildRegisterPlan({ ...oldForm, save: false });
     const newPlan = buildRegisterPlan(newForm);
 
-    // Strip the structural hardware registration blocks (interface gpon-olt)
-    const steps = stripRegistrationBlock(newPlan.steps);
-    const rollbackSteps = stripRegistrationBlock(oldPlan.steps);
+    // Only touch the "onu N type X sn Y" line when type or serial really changed.
+    const identityChanged = oldForm.onuType !== newForm.onuType
+        || String(oldForm.serial).toUpperCase() !== String(newForm.serial).toUpperCase();
+    const vlanChanged = Number(oldForm.vlan) !== Number(newForm.vlan);
+
+    let steps = stripRegistrationBlock(newPlan.steps, { keepIdentity: identityChanged });
+    let rollbackSteps = stripRegistrationBlock(oldPlan.steps, { keepIdentity: identityChanged });
+
+    if (vlanChanged) {
+        steps = withServicePortReset(steps);
+        rollbackSteps = withServicePortReset(rollbackSteps);
+    }
 
     return {
         kind: 'reprovision',
@@ -415,11 +440,11 @@ function buildReprovisionPlan({ oldForm, newForm }) {
         serial: newPlan.serial,
         pppoeUsername: newPlan.pppoeUsername,
         steps,
-        removedAfterStep: -1,                                     
+        removedAfterStep: -1,
         createdAfterStep: -1,
         rollbackIfRemoved: [],
-        rollbackIfCreated: rollbackSteps, // If new config fails, overwrite with the old configs
-        preview: steps.map(s => zteConfig ? zteConfig.mask(s.command) : s.command)
+        rollbackIfCreated: rollbackSteps, // If the new config fails, overwrite with the old config
+        preview: steps.map(s => mask(s.command))
     };
 }
 

@@ -84,7 +84,7 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
 
     function updateNote() {
         if (!loaded) return;
-        $('reprovision-note').textContent = structural.possible && needsReprovision(form.read(), loaded)
+        $('reprovision-note').textContent = needsReprovision(form.read(), loaded)
             ? 'This change re-provisions the ONU: the customer goes offline for about a minute.'
             : '';
     }
@@ -134,11 +134,6 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
             form.write({ ...loaded });
             form.setWhere(`PON ${data.location.slot}/${data.location.pon} · ONU ID ${data.location.onuId} (fixed)`);
             
-            // Bypass the field lock, but show a warning if custom lines exist
-            if (!structural.possible) {
-                document.getElementById('reprovision-note').textContent = `Note: ${structural.reason} (Custom lines will be preserved during overwrite).`;
-            }
-
             form.field('pppoePassword').placeholder = data.form.pppoePasswordSet ? 'Leave blank to keep the current one' : '';
 
             renderSections(data.sections);
