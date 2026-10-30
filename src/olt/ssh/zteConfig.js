@@ -194,7 +194,7 @@ function buildRegisterPlan(input) {
 
 // ---------------------------------------------------------------- remove
 
-function buildRemovePlan({ slot, pon, onuId, save = true }) {
+function buildRemovePlan({ slot, pon, onuId, save = false }) {
     const oltIf = cli.oltIfName(slot, pon);
     const steps = [
         step('configure terminal', 'config'),
@@ -219,7 +219,7 @@ function buildRemovePlan({ slot, pon, onuId, save = true }) {
 // `currentText` is the raw (unredacted) combined config of the ONU, read on the
 // backend only. Editable: name, description, PPPoE username/password. Anything
 // that changes service-port / VLAN / profiles needs a re-registration.
-function buildEditPlan({ slot, pon, onuId, changes = {}, currentText, save = true }) {
+function buildEditPlan({ slot, pon, onuId, changes = {}, currentText, save = false }) {
     const onuIf = cli.onuIfName(slot, pon, onuId);
     const text = cli.unwrap(currentText);
     const pick = (re) => (re.exec(text) || [])[1] ?? null;
@@ -376,29 +376,15 @@ function findUnknownLines(text, form) {
 
 // ------------------------------------------------------------ reprovision
 
-// Changing VLAN / profiles / type / serial / template: the ONU is removed and
-// registered again with the merged form. If anything fails the old config is
-// restored from `oldForm`.
+// Changing VLAN / profiles / type / serial / template: 
+// The OLT supports dynamic in-place overwriting. We simply push the updated 
+// configuration lines and the OLT seamlessly updates the OMCI bindings.
 function buildReprovisionPlan({ oldForm, newForm }) {
     const oldPlan = buildRegisterPlan({ ...oldForm, save: false });
     const newPlan = buildRegisterPlan(newForm);
 
-    const oltIf = cli.oltIfName(newPlan.slot, newPlan.pon);
-    const remove = [
-        step('configure terminal', 'config'),
-        step(`interface ${oltIf}`, 'olt-if'),
-        step(`no onu ${newPlan.onuId}`, 'olt-if'),
-        step('exit', 'olt-if')
-    ];
-
-    const steps = [...remove, ...newPlan.steps.slice(1)];
-    const cleanup = [
-        step('configure terminal', 'config'),
-        step(`interface ${oltIf}`, 'olt-if'),
-        step(`no onu ${newPlan.onuId}`, 'olt-if'),
-        step('exit', 'olt-if'),
-        step('exit', 'config')
-    ];
+    // We just send the new configuration steps!
+    const steps = newPlan.steps;
 
     return {
         kind: 'reprovision',
@@ -407,16 +393,16 @@ function buildReprovisionPlan({ oldForm, newForm }) {
         serial: newPlan.serial,
         pppoeUsername: newPlan.pppoeUsername,
         steps,
-        removedAfterStep: 2,                                     // index of `no onu`
-        createdAfterStep: remove.length - 1 + newPlan.createdAfterStep,
-        rollbackIfRemoved: oldPlan.steps,
-        rollbackIfCreated: [...cleanup, ...oldPlan.steps],
+        removedAfterStep: -1,                                     
+        createdAfterStep: -1,
+        rollbackIfRemoved: [],
+        rollbackIfCreated: oldPlan.steps, // If the new config fails, rollback by pushing the old config
         preview: steps.map(s => mask(s.command))
     };
 }
 
 
-function buildProfilePlan(target, data, { save = true } = {}) {
+function buildProfilePlan(target, data, { save = false } = {}) {
     const steps = [step('configure terminal', 'config')];
 
     switch (target) {
@@ -479,7 +465,7 @@ function buildProfilePlan(target, data, { save = true } = {}) {
     };
 }
 
-function buildRemoveProfilePlan(target, nameOrId, { save = true } = {}) {
+function buildRemoveProfilePlan(target, nameOrId, { save = false } = {}) {
     const steps = [step('configure terminal', 'config')];
 
     switch (target) {

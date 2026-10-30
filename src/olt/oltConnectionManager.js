@@ -442,6 +442,17 @@ module.exports = function (activeOltConnections, broadcastOltState) {
 
             conn.summary = summarize(onus);
 
+            // Fetch and attach OLT-level hardware statistics
+            const hw = conn.poller.getHardwareStats();
+            conn.hardware = { uptime: hw.uptime, cpu: hw.cpu, ram: hw.ram };
+
+            // Trigger the Unsaved Changes Recovery if a reboot is detected
+            if (hw.justRebooted) {
+                logger.error(scope, 'CRITICAL: OLT unexpected reboot detected! RAM configurations lost.');
+                conn.rebootAlert = true; 
+                // We will wire this flag to the frontend modal in the next step
+            }
+
             conn.missedPolls = health.consecutiveFastFailures;
 
             conn.status = health.consecutiveFastFailures > 0

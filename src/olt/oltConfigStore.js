@@ -1,8 +1,7 @@
 const logger = require('../utils/logger.js');
 const { pool } = require('../db/pool.js');
 
-// Job history for OLT configuration (who changed what, and how it ended) and the
-// cache of PPPoE usernames read from OLT configs. Never stores passwords.
+// --------------------------------------------------------- Job History
 
 async function recordJob(job) {
     try {
@@ -30,6 +29,8 @@ async function listJobs(oltId, { onuIndex = null, limit = 30 } = {}) {
     `, [oltId, onuIndex, Math.min(Number(limit) || 30, 200)]);
     return rows;
 }
+
+// --------------------------------------------------------- PPPoE Cache
 
 async function upsertPppoe(oltId, onuIndex, { username, vlanProfile = null }) {
     try {
@@ -69,4 +70,43 @@ async function listPppoeAges(oltId) {
     return new Map(rows.map(r => [r.onu_index, new Date(r.read_at).getTime()]));
 }
 
-module.exports = { recordJob, listJobs, upsertPppoe, deletePppoe, getPppoe, listPppoeAges };
+// --------------------------------------------------------- Unsaved Ledger
+
+// Logs the JSON payload to the queue so it can be re-run later if the OLT crashes
+async function recordUnsavedChange(oltId, targetType, targetId, operation, payload) {
+    try {
+        await pool.query(`
+            INSERT INTO olt_unsaved_changes (olt_id, target_type, target_id, operation, payload)
+            VALUES ($1, $2, $3, $4, $5::jsonb)
+        `, [oltId, targetType, targetId, operation, JSON.stringify(payload || {})]);
+    } catch (err) {
+        logger.error('OLT-CONFIG', `Could not record unsaved change: ${err.message}`);
+    }
+}
+
+// Fetches the queue chronologically to replay the exact sequence of events
+async function getUnsavedChanges(oltId) {
+    const { rows } = await pool.query(
+        `SELECT id, target_type, target_id, operation, payload, created_at 
+         FROM olt_unsaved_changes 
+         WHERE olt_id = $1 
+         ORDER BY created_at ASC`,
+        [oltId]
+    );
+    return rows;
+}
+
+// Wipes the queue when an admin manually clicks "Write to Flash"
+async function clearUnsavedChanges(oltId) {
+    try {
+        await pool.query(`DELETE FROM olt_unsaved_changes WHERE olt_id = $1`, [oltId]);
+    } catch (err) {
+        logger.error('OLT-CONFIG', `Could not clear unsaved changes: ${err.message}`);
+    }
+}
+
+module.exports = { 
+    recordJob, listJobs, 
+    upsertPppoe, deletePppoe, getPppoe, listPppoeAges,
+    recordUnsavedChange, getUnsavedChanges, clearUnsavedChanges 
+};

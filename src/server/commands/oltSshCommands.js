@@ -103,5 +103,12 @@ module.exports = {
                 { dryRun: cmd.dryRun === true, actor: actorOf(ctx) })),
 
     'olt-get-config-jobs': (cmd, ctx) =>
-        run('config-jobs', cmd, ctx, () => configStore.listJobs(cmd.oltId, { onuIndex: cmd.onuIndex ?? null, limit: cmd.limit }))
+        run('config-jobs', cmd, ctx, () => configStore.listJobs(cmd.oltId, { onuIndex: cmd.onuIndex ?? null, limit: cmd.limit })),
+
+    'olt-get-unsaved': (cmd, ctx) =>
+        run('get-unsaved', cmd, ctx, () => configStore.getUnsavedChanges(cmd.oltId)),
+
+    'olt-write-flash': (cmd, ctx) =>
+        run('write-flash', cmd, ctx, (olt) =>
+            oltSsh.writeToFlash(olt, { actor: actorOf(ctx) }))
 };

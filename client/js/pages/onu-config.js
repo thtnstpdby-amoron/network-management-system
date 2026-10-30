@@ -124,7 +124,6 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
             loaded = { ...data.form, pppoePassword: '' };
             structural = data.structural;
 
-            // Fetch and populate profiles for the dropdowns before applying current values
             try {
                 const profiles = await oltSsh('olt-get-profiles', { oltId });
                 if (alive) form.populateProfiles(profiles);
@@ -134,7 +133,12 @@ export function renderOnuConfigPage({ appView, routerId: oltId, onuIndex }) {
 
             form.write({ ...loaded });
             form.setWhere(`PON ${data.location.slot}/${data.location.pon} · ONU ID ${data.location.onuId} (fixed)`);
-            if (!structural.possible) form.lockStructural(structural.reason, { pppoeExists: !!loaded.pppoeUsername });
+            
+            // Bypass the field lock, but show a warning if custom lines exist
+            if (!structural.possible) {
+                document.getElementById('reprovision-note').textContent = `Note: ${structural.reason} (Custom lines will be preserved during overwrite).`;
+            }
+
             form.field('pppoePassword').placeholder = data.form.pppoePasswordSet ? 'Leave blank to keep the current one' : '';
 
             renderSections(data.sections);

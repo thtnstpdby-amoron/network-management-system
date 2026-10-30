@@ -310,6 +310,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
             <div class="flex-row justify-content w-fill" style="align-items:center; gap:8px;">
                 <button id="btn-back" class="btn btn-muted w-hug">&lt; Back to Dashboard</button>
                 <div class="flex-row" style="gap:8px;">
+                    ${canManagePppoe ? '<button id="btn-save-flash" class="btn w-hug" style="display:none; background-color:var(--status-down); color:#fff; position:relative;">Save to Flash <span id="unsaved-badge" style="display:none; position:absolute; top:-6px; right:-6px; background:#ff4444; border:2px solid var(--bg-surface); border-radius:10px; padding:1px 6px; font-size:10px; font-weight:bold;">0</span></button>' : ''}
                     ${canManagePppoe ? '<button id="btn-open-config-log" class="btn btn-primary w-hug" style="display:none;">Config log</button>' : ''}
                     ${canManagePppoe ? '<button id="btn-open-discovery" class="btn btn-primary w-hug" style="display:none;">New ONUs</button>' : ''}
                     ${canManagePppoe ? '<button id="btn-open-bindings" class="btn btn-primary w-hug">Bindings</button>' : ''}
@@ -330,6 +331,19 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
                     <span id="olt-detail-online" class="text-muted text-small"></span>
                     <span id="olt-detail-offline" class="text-muted text-small"></span>
                     <span id="olt-detail-weak" class="text-muted text-small"></span>
+                    <span class="text-muted text-small" style="margin-left: 12px; border-left: 1px solid var(--border-color); padding-left: 12px;">CPU: <strong id="olt-detail-cpu">-</strong></span>
+                    <span class="text-muted text-small">RAM: <strong id="olt-detail-ram">-</strong></span>
+                    <span class="text-muted text-small">Uptime: <strong id="olt-detail-uptime">-</strong></span>
+                </div>
+            </div>
+
+            <div id="reboot-alert-banner" class="text-small" style="display:none; color:#fff; background-color:var(--status-down); padding:10px 14px; border-radius:var(--radius-md); margin-bottom:12px; cursor:pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.2);">
+                <div class="flex-row" style="align-items:center; gap:8px;">
+                    <span style="font-size: 16px;">!!!</span>
+                    <div class="flex-col">
+                        <strong>CRITICAL: OLT Unexpected Reboot Detected</strong> 
+                        <span id="reboot-alert-text">Pending changes were lost from RAM. Click here to recover and re-apply them.</span>
+                    </div>
                 </div>
             </div>
 
@@ -778,6 +792,28 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         return result.filter(matchesSearch);
     }
 
+    let unsavedChangesCount = 0;
+
+    async function loadUnsavedChanges() {
+        try {
+            const changes = await oltSsh('olt-get-unsaved', { oltId });
+            unsavedChangesCount = changes.length || 0;
+            
+            const badge = document.getElementById('unsaved-badge');
+            if (badge) {
+                if (unsavedChangesCount > 0) {
+                    badge.textContent = unsavedChangesCount;
+                    badge.style.display = 'block';
+                } else {
+                    badge.style.display = 'none';
+                }
+            }
+            safeRender();
+        } catch (err) {
+            console.error('Failed to load unsaved changes:', err);
+        }
+    }
+
     function render() {
         const olt = (store.olts || []).find(o => o.id === oltId);
 
@@ -792,6 +828,14 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         const ponParametersBtn = document.getElementById('btn-open-pon-parameters');
         if (ponParametersBtn) {
             ponParametersBtn.style.display = olt?.vendorProfile === 'zte300' ? '' : 'none';
+        }
+        const saveFlashBtn = document.getElementById('btn-save-flash');
+        if (saveFlashBtn) {
+            saveFlashBtn.style.display = olt?.vendorProfile === 'zte300' ? '' : 'none';
+            if (olt?.vendorProfile === 'zte300' && typeof saveFlashBtn.dataset.loaded === 'undefined') {
+                saveFlashBtn.dataset.loaded = 'true';
+                loadUnsavedChanges();
+            }
         }
 
         if (!olt) return;
@@ -811,6 +855,30 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         document.getElementById('olt-detail-online').textContent = `Online: ${summary.onlineOnus}`;
         document.getElementById('olt-detail-offline').textContent = `Offline: ${summary.offlineOnus}`;
         document.getElementById('olt-detail-weak').textContent = `Weak: ${summary.weakSignalOnus}`;
+
+        // Hardware Mapping
+        const hw = olt.hardware || {};
+        document.getElementById('olt-detail-cpu').textContent = hw.cpu != null ? `${hw.cpu}%` : '-';
+        document.getElementById('olt-detail-ram').textContent = hw.ram != null ? `${hw.ram}%` : '-';
+        
+        if (hw.uptime != null) {
+            const totalSeconds = Math.floor(hw.uptime / 100);
+            const days = Math.floor(totalSeconds / 86400);
+            const hours = Math.floor((totalSeconds % 86400) / 3600);
+            const minutes = Math.floor((totalSeconds % 3600) / 60);
+            document.getElementById('olt-detail-uptime').textContent = `${days}d ${hours}h ${minutes}m`;
+        } else {
+            document.getElementById('olt-detail-uptime').textContent = '-';
+        }
+
+        // Reboot Recovery Logic
+        const rebootBanner = document.getElementById('reboot-alert-banner');
+        if (olt.rebootAlert && unsavedChangesCount > 0) {
+            rebootBanner.style.display = 'block';
+            document.getElementById('reboot-alert-text').textContent = `${unsavedChangesCount} pending configurations were wiped from RAM. Click to review and re-apply.`;
+        } else {
+            rebootBanner.style.display = 'none';
+        }
 
         renderFilterNav(filterNavEl, {
             options: [
@@ -1013,6 +1081,58 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         filterMode = 'pon';
         saveViewState();
         safeRender();
+    });
+
+    document.getElementById('btn-save-flash')?.addEventListener('click', async () => {
+        if (unsavedChangesCount === 0) {
+            showError('There are no unsaved configurations pending.');
+            return;
+        }
+
+        if (!confirm(`Write ${unsavedChangesCount} pending changes to the OLT flash memory?`)) {
+            return;
+        }
+
+        showError('Writing to flash memory... This may take up to 60 seconds.');
+        document.getElementById('btn-save-flash').disabled = true;
+
+        try {
+            const res = await oltSsh('olt-write-flash', { oltId }, { timeoutMs: 70000 });
+            
+            if (res.status === 'success') {
+                showError('Configurations successfully saved to flash.');
+                loadUnsavedChanges(); 
+            } else {
+                showError('Write failed: ' + (res.failure?.error || 'Unknown error'));
+            }
+        } catch (err) {
+            showError('Failed to write to flash: ' + err.message);
+        } finally {
+            document.getElementById('btn-save-flash').disabled = false;
+        }
+    });
+
+    document.getElementById('reboot-alert-banner')?.addEventListener('click', async () => {
+        if (!confirm(`Do you want to re-apply the ${unsavedChangesCount} lost configurations to the OLT now?`)) {
+            return;
+        }
+
+        showError('Re-applying lost configurations... Please wait.');
+        try {
+            const res = await oltSsh('olt-recover-unsaved', { oltId }, { timeoutMs: 120000 });
+            if (res.ok) {
+                showError('Configurations successfully recovered and applied.');
+                loadUnsavedChanges(); 
+                
+                const targetOlt = store.olts.find(o => o.id === oltId);
+                if (targetOlt) targetOlt.rebootAlert = false;
+                safeRender();
+            } else {
+                showError('Recovery failed: ' + (res.error || 'Unknown error'));
+            }
+        } catch (err) {
+            showError('Recovery failed: ' + err.message);
+        }
     });
 
     const topologyBtn = document.getElementById('btn-open-topology');

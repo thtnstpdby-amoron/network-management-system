@@ -18,7 +18,8 @@ const {
     OLT_SLOW_POLL_TICK_MS,
     OLT_SLOW_POLL_BATCH_SIZE,
     OLT_FAST_POLL_OPTICAL_FIELDS,
-    OLT_MAC_POLL_INTERVAL_MS
+    OLT_MAC_POLL_INTERVAL_MS,
+    OID
 } = require('./oltConstants.js');
 
 function oidsForIndex(table, index) {
@@ -63,6 +64,7 @@ function createPoller(session, profile, scope = 'OLT-POLLER') {
     const macs = new Map();
     let cursor = 0;
 
+    let hardware = { uptime: null, cpu: null, ram: null, justRebooted: false };
     let fastTimer = null;
     let slowTimer = null;
     let macTimer = null;
@@ -273,6 +275,33 @@ function createPoller(session, profile, scope = 'OLT-POLLER') {
         }
     }
 
+    async function hardwareTick() {
+        const oidsToFetch = [OID.SYS_UPTIME];
+        if (profile.HARDWARE?.CPU) oidsToFetch.push(profile.HARDWARE.CPU);
+        if (profile.HARDWARE?.RAM) oidsToFetch.push(profile.HARDWARE.RAM);
+
+        try {
+            const vbs = await getOids(session, oidsToFetch);
+            let newUptime = null;
+
+            for (const vb of vbs) {
+                if (vb.oid === OID.SYS_UPTIME) newUptime = Number(vb.value);
+                else if (vb.oid === profile.HARDWARE?.CPU) hardware.cpu = Number(vb.value);
+                else if (vb.oid === profile.HARDWARE?.RAM) hardware.ram = Number(vb.value);
+            }
+
+            if (newUptime !== null) {
+                // sysUpTime is in hundredths of a second. If it drops, the OLT rebooted.
+                if (hardware.uptime !== null && newUptime < hardware.uptime) {
+                    hardware.justRebooted = true;
+                }
+                hardware.uptime = newUptime;
+            }
+        } catch (err) {
+            logger.warn(scope, `Hardware poll failed: ${err.message}`);
+        }
+    }
+
     async function slowTick() {
 
         const indices = [...rows.keys()];
@@ -297,15 +326,11 @@ function createPoller(session, profile, scope = 'OLT-POLLER') {
     }
 
     async function safeFastTick() {
-
-        if (fastRunning) {
-            return;
-        }
-
+        if (fastRunning) return;
         fastRunning = true;
-
         try {
-            await fastTick();
+            // Run both the ONU status poll and OLT hardware poll concurrently
+            await Promise.all([fastTick(), hardwareTick()]);
             consecutiveFastFailures = 0;
             lastFastSuccess = Date.now();
         } catch (err) {
@@ -315,6 +340,20 @@ function createPoller(session, profile, scope = 'OLT-POLLER') {
             fastRunning = false;
         }
     }
+
+    // Expose this for the connection manager
+    function getHardwareStats() {
+        const current = { ...hardware };
+        hardware.justRebooted = false; // Reset the flag once read
+        return current;
+    }
+
+    return {
+        start, stop, getOnus, getMacs, getHealth, getHardwareStats, // <-- Add it to the exports
+        forceFastTick: safeFastTick,
+        forceSlowTick: safeSlowTick,
+        forceMacTick: safeMacTick
+    };
 
     async function safeSlowTick() {
 

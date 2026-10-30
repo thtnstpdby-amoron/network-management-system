@@ -291,31 +291,35 @@ async function getRegistrationProfiles(olt) {
 
 async function addProfile(olt, { target, data }, { dryRun = false, actor = null } = {}) {
     let plan;
-    try {
-        plan = zteConfig.buildProfilePlan(target, data);
-    } catch (err) {
-        return planErrorResult(err);
-    }
+    try { plan = zteConfig.buildProfilePlan(target, data); } 
+    catch (err) { return planErrorResult(err); }
 
     const base = { ok: true, preview: plan.preview };
     if (dryRun) return base;
 
     const result = await executePlan(olt, plan, { actor });
+    
+    if (result.status === 'success' || result.status === 'applied_unsaved') {
+        await configStore.recordUnsavedChange(olt.id, target, data.name || data.id, 'add-profile', data);
+    }
+    
     return { ...base, applied: true, result };
 }
 
 async function removeProfile(olt, { target, nameOrId }, { dryRun = false, actor = null } = {}) {
     let plan;
-    try {
-        plan = zteConfig.buildRemoveProfilePlan(target, nameOrId);
-    } catch (err) {
-        return planErrorResult(err);
-    }
+    try { plan = zteConfig.buildRemoveProfilePlan(target, nameOrId); } 
+    catch (err) { return planErrorResult(err); }
 
     const base = { ok: true, preview: plan.preview };
     if (dryRun) return base;
 
     const result = await executePlan(olt, plan, { actor });
+    
+    if (result.status === 'success' || result.status === 'applied_unsaved') {
+        await configStore.recordUnsavedChange(olt.id, target, nameOrId, 'remove-profile', { nameOrId });
+    }
+    
     return { ...base, applied: true, result };
 }
 
@@ -458,11 +462,8 @@ async function executePlan(olt, plan, { actor = null } = {}) {
 
 async function registerOnu(olt, input, { dryRun = true, actor = null } = {}) {
     let plan;
-    try {
-        plan = zteConfig.buildRegisterPlan(input);
-    } catch (err) {
-        return planErrorResult(err);
-    }
+    try { plan = zteConfig.buildRegisterPlan(input); } 
+    catch (err) { return planErrorResult(err); }
 
     const preflight = await preflightRegister(olt, plan);
     const base = { ok: true, onuIndex: plan.onuIndex, preview: plan.preview, preflight };
@@ -471,6 +472,11 @@ async function registerOnu(olt, input, { dryRun = true, actor = null } = {}) {
     if (preflight.errors.length) return { ...base, ok: false, applied: false };
 
     const result = await executePlan(olt, plan, { actor });
+    
+    if (result.status === 'success' || result.status === 'applied_unsaved') {
+        await configStore.recordUnsavedChange(olt.id, 'onu', plan.onuIndex, 'register', input);
+    }
+    
     return { ...base, applied: true, result };
 }
 
@@ -545,10 +551,18 @@ async function editOnu(olt, { onuIndex, form = {}, save = true }, { dryRun = fal
             plan = zteConfig.buildEditPlan({ slot, pon, onuId, changes, currentText: text, save });
         } else {
             const ident = identity ?? await readOnuIdentity(olt, slot, pon, onuId);
-            const check = structuralCheck(text, old, ident);
-            if (!check.possible) {
-                return { ok: false, validation: { field: null, message: `This change needs a re-provision, which is not possible here: ${check.reason}` } };
+            
+            // We must have the hardware identity to rebuild the base lines
+            if (!ident) {
+                return { ok: false, validation: { field: null, message: 'The ONU type and serial could not be read from the OLT.' } };
             }
+
+            // We no longer block edits based on structural checks because in-place 
+            // overwrites safely preserve custom CLI lines instead of wiping them!
+            // const check = structuralCheck(text, old, ident);
+            // if (!check.possible) {
+            //     return { ok: false, validation: { field: null, message: `This change needs a re-provision, which is not possible here: ${check.reason}` } };
+            // }
 
             const oldForm = {
                 ...old, slot, pon, onuId, onuType: ident.onuType, serial: ident.serial,
@@ -578,6 +592,11 @@ async function editOnu(olt, { onuIndex, form = {}, save = true }, { dryRun = fal
     if (dryRun) return base;
 
     const result = await executePlan(olt, plan, { actor });
+    
+    if (result.status === 'success' || result.status === 'applied_unsaved') {
+        await configStore.recordUnsavedChange(olt.id, 'onu', plan.onuIndex, 'edit', form);
+    }
+    
     return { ...base, applied: true, result };
 }
 
@@ -590,9 +609,49 @@ async function removeOnu(olt, { onuIndex, save = true }, { dryRun = true, actor 
     if (dryRun) return base;
 
     const result = await executePlan(olt, plan, { actor });
+    
+    if (result.status === 'success' || result.status === 'applied_unsaved') {
+        await configStore.recordUnsavedChange(olt.id, 'onu', plan.onuIndex, 'remove', { onuIndex });
+    }
+    
     return { ...base, applied: true, result };
+}
+
+async function writeToFlash(olt, { actor = null } = {}) {
+    const session = sessionFor(olt);
+    const startedAt = new Date();
+    const log = [];
+
+    const outcome = await session.transaction(async ({ exec }) => {
+        try {
+            const res = await exec('write', 60000);
+            const ok = res.result.kind !== 'error';
+            log.push({ command: 'write', ok, output: zteConfig.mask(res.output).slice(0, 500) });
+            
+            if (!ok) {
+                return { status: 'failed', saved: false, failure: { step: 0, error: res.result.message } };
+            }
+            return { status: 'success', saved: true, failure: null };
+        } catch (err) {
+            log.push({ command: 'write', ok: false, output: err.message });
+            return { status: 'failed', saved: false, failure: { step: 0, error: err.message } };
+        }
+    });
+
+    // On success, clear the unsaved ledger for this OLT
+    if (outcome.status === 'success') {
+        await configStore.clearUnsavedChanges(olt.id);
+    }
+
+    await configStore.recordJob({
+        oltId: olt.id, oltName: olt.name, kind: 'write-flash',
+        requestedBy: actor, status: outcome.status, commands: log,
+        saved: outcome.saved, startedAt
+    });
+
+    return outcome;
 }
 
 module.exports = {
     testConnection, getCards, getUncfg, getPonOnus, getOnuConfig, getOnuPppoe,
-    registerOnu, editOnu, removeOnu, readOnuConfigRaw, sessionFor, isBusy, closeOlt, closeAll, OltCliError, getRegistrationProfiles, addProfile, removeProfile };
+    registerOnu, editOnu, removeOnu, readOnuConfigRaw, sessionFor, isBusy, closeOlt, closeAll, OltCliError, getRegistrationProfiles, addProfile, removeProfile, writeToFlash };

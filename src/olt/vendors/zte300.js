@@ -196,6 +196,12 @@ module.exports = {
         7: 'offline'
     },
 
+    // ZTE C300 Specific Hardware OIDs
+    HARDWARE: {
+        CPU: '1.3.6.1.4.1.3902.1082.10.1.2.4.1.9.1.1.10',
+        RAM: '1.3.6.1.4.1.3902.1082.10.1.2.4.1.11.1.1.10'
+    },
+
     // OPTICAL values use ZTE's own scaling instead of the default raw/100.
     convertOptical(field, raw) {
         if (field === 'RX_POWER' || field === 'TX_POWER') return decodeOpticalPower(raw);
