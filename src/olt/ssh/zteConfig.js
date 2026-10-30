@@ -376,15 +376,37 @@ function findUnknownLines(text, form) {
 
 // ------------------------------------------------------------ reprovision
 
-// Changing VLAN / profiles / type / serial / template: 
-// The OLT supports dynamic in-place overwriting. We simply push the updated 
-// configuration lines and the OLT seamlessly updates the OMCI bindings.
+// Helper to strip the hardware registration block so we only push profile overwrites
+function stripRegistrationBlock(planSteps) {
+    const steps = [];
+    let inOltBlock = false;
+    
+    for (const step of planSteps) {
+        if (step.command.startsWith('interface gpon-olt_')) {
+            inOltBlock = true;
+            continue;
+        }
+        if (inOltBlock && step.command.startsWith('onu ')) {
+            continue; // Skip the serial number registration
+        }
+        if (inOltBlock && step.command === 'exit') {
+            inOltBlock = false;
+            continue; // Skip the exit command for the OLT block
+        }
+        steps.push(step);
+    }
+    return steps;
+}
+
+// Changing VLAN / profiles: Push the updated configuration lines directly 
+// to the gpon-onu interface to seamlessly update bindings in-place.
 function buildReprovisionPlan({ oldForm, newForm }) {
     const oldPlan = buildRegisterPlan({ ...oldForm, save: false });
     const newPlan = buildRegisterPlan(newForm);
 
-    // We just send the new configuration steps!
-    const steps = newPlan.steps;
+    // Strip the structural hardware registration blocks (interface gpon-olt)
+    const steps = stripRegistrationBlock(newPlan.steps);
+    const rollbackSteps = stripRegistrationBlock(oldPlan.steps);
 
     return {
         kind: 'reprovision',
@@ -396,11 +418,10 @@ function buildReprovisionPlan({ oldForm, newForm }) {
         removedAfterStep: -1,                                     
         createdAfterStep: -1,
         rollbackIfRemoved: [],
-        rollbackIfCreated: oldPlan.steps, // If the new config fails, rollback by pushing the old config
-        preview: steps.map(s => mask(s.command))
+        rollbackIfCreated: rollbackSteps, // If new config fails, overwrite with the old configs
+        preview: steps.map(s => zteConfig ? zteConfig.mask(s.command) : s.command)
     };
 }
-
 
 function buildProfilePlan(target, data, { save = false } = {}) {
     const steps = [step('configure terminal', 'config')];
