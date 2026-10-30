@@ -469,15 +469,16 @@ CREATE TABLE IF NOT EXISTS olt_onu_pppoe (
 );
 
 
-CREATE TABLE olt_unsaved_changes (
+CREATE TABLE IF NOT EXISTS olt_unsaved_changes (
     id SERIAL PRIMARY KEY,
     olt_id VARCHAR(255) NOT NULL,
-    target_type VARCHAR(50) NOT NULL, -- e.g., 'onu', 'tcont', 'vlan'
-    target_id VARCHAR(255) NOT NULL,  -- e.g., '1/1/1:2', 'UP-100M', '200'
-    operation VARCHAR(50) NOT NULL,   -- e.g., 'register', 'edit', 'remove', 'add-profile'
-    payload JSONB,                    -- The raw JSON form data needed to recreate the command
+    target_type VARCHAR(50) NOT NULL, 
+    target_id VARCHAR(255) NOT NULL,  
+    operation VARCHAR(50) NOT NULL,   
+    payload JSONB,                    
     created_at TIMESTAMP DEFAULT now()
 );
 
 -- Index to quickly look up dirty state per OLT
-CREATE INDEX idx_olt_unsaved_olt_id ON olt_unsaved_changes(olt_id);
+CREATE INDEX IF NOT EXISTS idx_olt_unsaved_olt_id 
+    ON olt_unsaved_changes(olt_id);
