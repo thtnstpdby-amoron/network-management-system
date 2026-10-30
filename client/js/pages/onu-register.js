@@ -27,7 +27,7 @@ function saveDefaults(oltId, form) {
 }
 
 const STATUS = {
-    success: ['ONU registered and saved.', 'var(--status-up)'],
+    success: ['ONU registered. Not written to flash yet: use "Save to Flash" on the OLT page.', 'var(--status-up)'],
     applied_unsaved: ['ONU registered, but saving to flash failed. Run "write" on the OLT.', 'var(--status-warn)'],
     rolled_back: ['Registration failed and was rolled back. Nothing was left on the OLT.', 'var(--status-down)'],
     rollback_failed: ['Registration failed AND the rollback failed. Check this ONU on the OLT.', 'var(--status-down)'],

@@ -476,7 +476,7 @@ export function renderOltDetailsPage({ appView, routerId: oltId }) {
         const targets = Array.from(selected);
         const count = targets.length;
 
-        if (!confirm(`Are you sure you want to delete ${count} selected ONU(s) from the OLT? This will remove all their configurations from the OLT flash.`)) {
+        if (!confirm(`Are you sure you want to delete ${count} selected ONU(s) from the OLT? This removes them from the running config; use "Save to Flash" afterwards to make it permanent.`)) {
             return;
         }
 
