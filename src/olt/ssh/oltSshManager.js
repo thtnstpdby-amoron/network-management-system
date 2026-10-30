@@ -416,13 +416,8 @@ async function executePlan(olt, plan, { actor = null } = {}) {
         let rollbackSteps = [];
         if (plan.kind === 'register' && main.completed > plan.createdAfterStep && plan.createdAfterStep >= 0) {
             rollbackSteps = plan.rollback;
-        } else if (plan.kind === 'reprovision') {
-            // Before the old ONU was removed nothing changed; after that the old
-            // config has to be put back (after cleaning up a half-created new one).
-            // The ONU is never removed here; lines are overwritten in place. Step 0 is
-            // only 'configure terminal', so nothing needs undoing until a later step ran.
-            if (main.completed > 1) rollbackSteps = plan.rollbackIfCreated;
-        } else if (plan.kind === 'edit') {
+        } else if (plan.kind === 'edit' || plan.kind === 'reprovision') {
+            // Every changed line carries its own undo; only the steps that succeeded are reverted.
             rollbackSteps = zteConfig.buildUndoSteps(plan, main.completed);
         }
 

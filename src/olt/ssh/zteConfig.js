@@ -307,7 +307,12 @@ function buildUndoSteps(plan, completedCount) {
     const modes = [...new Set(done.map(s => s.mode))];
 
     for (const mode of modes) {
-        out.push(step(mode === 'mng' ? `pon-onu-mng ${plan.onuIf}` : `interface ${plan.onuIf}`, mode));
+        out.push(step(
+            mode === 'mng' ? `pon-onu-mng ${plan.onuIf}`
+                : mode === 'olt-if' ? `interface ${plan.oltIf}`
+                : `interface ${plan.onuIf}`,
+            mode
+        ));
         done.filter(s => s.mode === mode).reverse().forEach(s => s.undo.forEach(u => out.push(step(u, mode))));
         out.push(step('exit', mode));
     }
@@ -376,75 +381,148 @@ function findUnknownLines(text, form) {
 
 // ------------------------------------------------------------ reprovision
 
-// Helper to strip the hardware registration block so we only push profile overwrites
-function stripRegistrationBlock(planSteps, { keepIdentity = false } = {}) {
-    const result = [];
-    let inOltBlock = false;
-    
-    for (const step of planSteps) {
-        if (step.command.startsWith('interface gpon-olt_')) {
-            inOltBlock = true;
-            if (keepIdentity) result.push(step);
-            continue;
-        }
-        if (inOltBlock && step.command.startsWith('onu ') && !keepIdentity) {
-            continue; // Skip the serial number registration
-        }
-        if (inOltBlock && step.command === 'exit') {
-            inOltBlock = false;
-            if (keepIdentity) result.push(step);
-            continue; // Skip the exit command for the OLT block
-        }
-        result.push(step);
-    }
-    return result;
-}
-
-// Re-applies a service-port on an existing ONU: the OLT refuses to overwrite
-// service-port 1 with a different VLAN, so it is removed first.
-function withServicePortReset(steps) {
-    const out = [];
-    for (const st of steps) {
-        if (st.mode === 'onu-if' && st.command.startsWith('service-port 1 ')) {
-            out.push(step('no service-port 1', 'onu-if'));
-        }
-        out.push(st);
-    }
-    return out;
-}
-
-// Changing VLAN / profiles / type / serial: push the new configuration lines
-// straight into the existing ONU's interfaces. The ONU is never deleted or
-// re-registered; the OLT overwrites the lines in place.
+// Re-provision = "change only what changed". The old and the wanted form are
+// compared field by field and a command is produced ONLY for a field that
+// differs. Nothing is deleted, re-registered or re-created: an unchanged
+// tcont / gemport / service-port / PPPoE line is never sent again (the OLT
+// answers "The service is already existed" if it is). Every step carries the
+// command that restores its old value, so a failure is undone precisely.
 function buildReprovisionPlan({ oldForm, newForm }) {
-    const oldPlan = buildRegisterPlan({ ...oldForm, save: false });
-    const newPlan = buildRegisterPlan(newForm);
+    const slot = Number(newForm.slot), pon = Number(newForm.pon), onuId = Number(newForm.onuId);
+    const onuIndex = cli.onuIndexOf(slot, pon, onuId);     // throws on out-of-range
+    const oltIf = cli.oltIfName(slot, pon);
+    const onuIf = cli.onuIfName(slot, pon, onuId);
 
-    // Only touch the "onu N type X sn Y" line when type or serial really changed.
-    const identityChanged = oldForm.onuType !== newForm.onuType
-        || String(oldForm.serial).toUpperCase() !== String(newForm.serial).toUpperCase();
-    const vlanChanged = Number(oldForm.vlan) !== Number(newForm.vlan);
+    const s = (v) => (v === undefined || v === null ? '' : String(v).trim());
+    const style = oldForm.style;
 
-    let steps = stripRegistrationBlock(newPlan.steps, { keepIdentity: identityChanged });
-    let rollbackSteps = stripRegistrationBlock(oldPlan.steps, { keepIdentity: identityChanged });
-
-    if (vlanChanged) {
-        steps = withServicePortReset(steps);
-        rollbackSteps = withServicePortReset(rollbackSteps);
+    if (s(newForm.style) && s(newForm.style) !== style) {
+        throw new PlanError('The management style (service / flow) cannot be changed in place', 'style');
     }
+
+    const oltSteps = [], ifSteps = [], mngSteps = [];
+
+    // --- type / serial
+    const newType = s(newForm.onuType) || s(oldForm.onuType);
+    const newSn = (s(newForm.serial) || s(oldForm.serial)).toUpperCase();
+    const oldType = s(oldForm.onuType);
+    const oldSn = s(oldForm.serial).toUpperCase();
+    if (newType !== oldType || newSn !== oldSn) {
+        check('onuType', newType, 'onuType');
+        check('serial', newSn, 'serial');
+        oltSteps.push(step(`onu ${onuId} type ${newType} sn ${newSn}`, 'olt-if',
+            oldType && oldSn ? [`onu ${onuId} type ${oldType} sn ${oldSn}`] : undefined));
+    }
+
+    // --- name / description
+    if (s(newForm.name) !== s(oldForm.name)) {
+        const name = check('name', s(newForm.name), 'name');
+        ifSteps.push(step(`name ${name}`, 'onu-if', [oldForm.name ? `name ${s(oldForm.name)}` : 'no name']));
+    }
+    if (s(newForm.description) !== s(oldForm.description)) {
+        const desc = optional('description', newForm.description, 'description');
+        ifSteps.push(step(desc ? `description ${desc}` : 'no description', 'onu-if',
+            [s(oldForm.description) ? `description ${s(oldForm.description)}` : 'no description']));
+    }
+
+    // --- T-CONT (profile and/or its name)
+    if (s(newForm.tcontProfile) !== s(oldForm.tcontProfile) || s(newForm.tcontName) !== s(oldForm.tcontName)) {
+        const tp = check('profile', s(newForm.tcontProfile), 'tcontProfile');
+        const tn = optional('profile', newForm.tcontName, 'tcontName');
+        const line = (n, p) => (n ? `tcont 1 name ${n} profile ${p}` : `tcont 1 profile ${p}`);
+        ifSteps.push(step(line(tn, tp), 'onu-if',
+            [s(oldForm.tcontProfile) ? line(s(oldForm.tcontName) || null, s(oldForm.tcontProfile)) : 'no tcont 1']));
+    }
+
+    // --- downstream limit
+    if (s(newForm.downProfile) !== s(oldForm.downProfile)) {
+        const dp = optional('profile', newForm.downProfile, 'downProfile');
+        const on = (p) => `gemport 1 traffic-limit downstream ${p}`;
+        const off = 'no gemport 1 traffic-limit downstream';
+        ifSteps.push(step(dp ? on(dp) : off, 'onu-if', [s(oldForm.downProfile) ? on(s(oldForm.downProfile)) : off]));
+    }
+
+    // --- VLAN
+    if (s(newForm.vlan) !== s(oldForm.vlan)) {
+        const v = vlan(newForm.vlan, 'vlan');
+        const ov = Number(oldForm.vlan);
+        const oldSp = `service-port 1 vport 1 user-vlan ${Number(oldForm.userVlan ?? ov)} vlan ${ov}`;
+
+        // the OLT does not overwrite a service-port with another VLAN: drop it, then add it again
+        ifSteps.push(step('no service-port 1', 'onu-if', [oldSp]));
+        ifSteps.push(step(`service-port 1 vport 1 user-vlan ${v} vlan ${v}`, 'onu-if', ['no service-port 1']));
+
+        if (style === 'flow') {
+            mngSteps.push(step(`flow 1 pri 0 vlan ${v}`, 'mng', [`flow 1 pri 0 vlan ${ov}`]));
+            mngSteps.push(step(`vlan-filter iphost 1 pri 0 vlan ${v}`, 'mng', [`vlan-filter iphost 1 pri 0 vlan ${ov}`]));
+        } else {
+            mngSteps.push(step(`service HSI gemport 1 vlan ${v}`, 'mng', [`service HSI gemport 1 vlan ${ov}`]));
+        }
+    }
+
+    // --- PPPoE
+    const oldUser = s(oldForm.pppoeUsername);
+    const newUser = s(newForm.pppoeUsername);
+    const newPass = s(newForm.pppoePassword);
+    const newVp = s(newForm.vlanProfile) || s(oldForm.vlanProfile);
+
+    const pppoeLine = (u, p, vp) => style === 'flow'
+        ? `pppoe 1 nat enable user ${u} password ${p}`
+        : `wan-ip 1 mode pppoe username ${u} password ${p} vlan-profile ${vp} host 1`;
+    const pppoeOff = style === 'flow' ? 'no pppoe 1' : 'no wan-ip 1';
+    const oldPppoeLine = oldUser
+        ? pppoeLine(oldUser, s(oldForm.pppoePassword), s(oldForm.vlanProfile))
+        : pppoeOff;
+
+    if (newUser) {
+        const changed = newUser !== oldUser
+            || (newPass && newPass !== s(oldForm.pppoePassword))
+            || (style === 'service' && s(newForm.vlanProfile) && s(newForm.vlanProfile) !== s(oldForm.vlanProfile));
+        if (changed) {
+            const u = check('pppoeUser', newUser, 'pppoeUsername');
+            const p = check('pppoePass', newPass || s(oldForm.pppoePassword), 'pppoePassword');
+            const vp = style === 'service' ? check('profile', newVp, 'vlanProfile') : null;
+            mngSteps.push(step(pppoeLine(u, p, vp), 'mng', [oldPppoeLine]));
+        }
+    } else if (oldUser) {
+        mngSteps.push(step(pppoeOff, 'mng', [oldPppoeLine]));
+    }
+
+    // --- web-management allow list (flow style only)
+    if (style === 'flow' && !!newForm.securityMgmt !== !!oldForm.securityMgmt) {
+        const idOf = (l) => /^security-mgmt\s+(\d+)/.exec(l)[1];
+        const ids = [...new Set(SECURITY_MGMT_LINES.map(idOf))];
+        if (newForm.securityMgmt) {
+            for (const l of SECURITY_MGMT_LINES) {
+                const first = SECURITY_MGMT_LINES.find(x => idOf(x) === idOf(l)) === l;
+                mngSteps.push(step(l, 'mng', first ? [`no security-mgmt ${idOf(l)}`] : undefined));
+            }
+        } else {
+            for (const id of ids) {
+                mngSteps.push(step(`no security-mgmt ${id}`, 'mng', SECURITY_MGMT_LINES.filter(l => idOf(l) === id)));
+            }
+        }
+    }
+
+    if (!oltSteps.length && !ifSteps.length && !mngSteps.length) {
+        throw new PlanError('Nothing to change', null);
+    }
+
+    const steps = [step('configure terminal', 'config')];
+    if (oltSteps.length) steps.push(step(`interface ${oltIf}`, 'olt-if'), ...oltSteps, step('exit', 'olt-if'));
+    if (ifSteps.length) steps.push(step(`interface ${onuIf}`, 'onu-if'), ...ifSteps, step('exit', 'onu-if'));
+    if (mngSteps.length) steps.push(step(`pon-onu-mng ${onuIf}`, 'mng'), ...mngSteps, step('exit', 'mng'));
+    steps.push(step('exit', 'config'));
+    if (newForm.save !== false) steps.push(step('write', 'exec'));
 
     return {
         kind: 'reprovision',
-        slot: newPlan.slot, pon: newPlan.pon, onuId: newPlan.onuId,
-        onuIndex: newPlan.onuIndex,
-        serial: newPlan.serial,
-        pppoeUsername: newPlan.pppoeUsername,
-        steps,
-        removedAfterStep: -1,
-        createdAfterStep: -1,
-        rollbackIfRemoved: [],
-        rollbackIfCreated: rollbackSteps, // If the new config fails, overwrite with the old config
-        preview: steps.map(s => mask(s.command))
+        slot, pon, onuId, onuIndex,
+        serial: newSn,
+        pppoeUsername: newUser || null,
+        oltIf, onuIf,
+        steps, rollback: null, createdAfterStep: -1,
+        preview: steps.map(st => mask(st.command))
     };
 }
 
@@ -572,6 +650,5 @@ module.exports = {
     mask,
     SECURITY_MGMT_LINES,
     buildProfilePlan,
-    buildRemoveProfilePlan,
-    stripRegistrationBlock
+    buildRemoveProfilePlan
 };
