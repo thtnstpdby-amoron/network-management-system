@@ -547,5 +547,6 @@ module.exports = {
     mask,
     SECURITY_MGMT_LINES,
     buildProfilePlan,
-    buildRemoveProfilePlan
+    buildRemoveProfilePlan,
+    stripRegistrationBlock
 };
