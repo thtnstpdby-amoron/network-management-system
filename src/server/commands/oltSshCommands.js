@@ -94,12 +94,12 @@ module.exports = {
     // dryRun is only used when a caller explicitly asks for it.
     'olt-edit-onu': (cmd, ctx) =>
         run('edit', cmd, ctx, (olt) =>
-            oltSsh.editOnu(olt, { onuIndex: cmd.onuIndex, form: cmd.form ?? {}, save: cmd.save !== false },
+            oltSsh.editOnu(olt, { onuIndex: cmd.onuIndex, form: cmd.form ?? {}, save: cmd.save === true },
                 { dryRun: cmd.dryRun === true, actor: actorOf(ctx) })),
 
     'olt-remove-onu': (cmd, ctx) =>
         run('remove', cmd, ctx, (olt) =>
-            oltSsh.removeOnu(olt, { onuIndex: cmd.onuIndex, save: cmd.save !== false },
+            oltSsh.removeOnu(olt, { onuIndex: cmd.onuIndex, save: cmd.save === true },
                 { dryRun: cmd.dryRun === true, actor: actorOf(ctx) })),
 
     'olt-get-config-jobs': (cmd, ctx) =>
