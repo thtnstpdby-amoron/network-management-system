@@ -654,4 +654,38 @@ async function writeToFlash(olt, { actor = null } = {}) {
 
 module.exports = {
     testConnection, getCards, getUncfg, getPonOnus, getOnuConfig, getOnuPppoe,
-    registerOnu, editOnu, removeOnu, readOnuConfigRaw, sessionFor, isBusy, closeOlt, closeAll, OltCliError, getRegistrationProfiles, addProfile, removeProfile, writeToFlash };
+    registerOnu, editOnu, removeOnu, readOnuConfigRaw, sessionFor, isBusy, closeOlt, closeAll, OltCliError, getRegistrationProfiles, addProfile, removeProfile, writeToFlash,
+    'olt-recover-unsaved': (cmd, ctx) =>
+        run('recover-unsaved', cmd, ctx, async (olt) => {
+            const changes = await configStore.getUnsavedChanges(olt.id);
+            if (!changes || changes.length === 0) return { recovered: 0 };
+            
+            // Clear the old queue first, because running the commands below 
+            // will automatically re-populate the queue with fresh entries
+            await configStore.clearUnsavedChanges(olt.id);
+            
+            let successCount = 0;
+            const actor = actorOf(ctx);
+
+            for (const change of changes) {
+                try {
+                    if (change.operation === 'add-profile') {
+                        await oltSsh.addProfile(olt, { target: change.target_type, data: change.payload }, { actor });
+                    } else if (change.operation === 'remove-profile') {
+                        await oltSsh.removeProfile(olt, { target: change.target_type, nameOrId: change.payload.nameOrId }, { actor });
+                    } else if (change.operation === 'register') {
+                        await oltSsh.registerOnu(olt, change.payload, { dryRun: false, actor });
+                    } else if (change.operation === 'edit') {
+                        await oltSsh.editOnu(olt, { onuIndex: change.target_id, form: change.payload, save: false }, { dryRun: false, actor });
+                    } else if (change.operation === 'remove') {
+                        await oltSsh.removeOnu(olt, { onuIndex: change.target_id, save: false }, { dryRun: false, actor });
+                    }
+                    successCount++;
+                } catch (err) {
+                    logger.warn('OLT-RECOVERY', `Failed to recover ${change.operation} on ${change.target_id}: ${err.message}`);
+                }
+            }
+
+            return { recovered: successCount, total: changes.length };
+        })
+};

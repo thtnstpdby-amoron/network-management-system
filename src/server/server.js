@@ -49,7 +49,9 @@ function buildOltListState() {
             area: olt.area ?? null,
             vendorProfile: olt.vendorProfile ?? null,
             status: conn ? conn.status : 'disconnected',
-            summary: conn ? conn.summary : null
+            summary: conn ? conn.summary : null,
+            hardware: conn ? conn.hardware : null,
+            rebootAlert: conn ? conn.rebootAlert : false
         };
     });
 }
